@@ -18,7 +18,7 @@ from textual.widgets import Static, RichLog, Input
 from lib.config import BUG_ROOT_NODE_ID, BUG_TREE_ID
 from lib.llm import get_client, get_model
 from lib.log import log_event, log_info
-from lib.probe import ProbeResult, _build_passed, run_probe
+from lib.probe import ProbeResult, run_probe
 from lib.sifttext import SiftTextClient
 
 # ── Constants ────────────────────────────────────────────────────────────────
@@ -321,7 +321,6 @@ class HarnessApp(App):
                     llm=probe_llm,
                     model=probe_model,
                     sifttext=sifttext,
-                    context="",
                     parent_id=BUG_ROOT_NODE_ID,
                     kill_event=kill_event,
                     on_event=self._ev_probe,
@@ -330,14 +329,13 @@ class HarnessApp(App):
                 self._kill_event = None
 
                 # Refresh tree + show receipt
-                log_info("harness", f"probe {probe_num} complete — terminal={result.terminal_event.event_type}")
+                log_info("harness", f"probe {probe_num} complete — node={result.probe_node_id}")
                 await self._refresh_tree(sifttext)
                 self._write_receipt(probe_num, result)
 
-                if result.terminal_event.event_type == "build_pass":
-                    self._set_header(
-                        "worker-header", f"PROBE {probe_num} — BUILD PASSED", C_GREEN
-                    )
+                self._set_header(
+                    "worker-header", f"PROBE {probe_num} — DONE", C_WHITE
+                )
 
             wlog.write(
                 Text(f"Reached max probes ({self.max_probes})", style=f"bold {C_AMBER}")
@@ -390,7 +388,9 @@ class HarnessApp(App):
                 result = data["result"]
                 is_build = name == "bash" and "cargo build" in data.get("args", {}).get("command", "")
                 if is_build:
-                    self._write_build_card(name, result, _build_passed(result))
+                    lower = result.lower()
+                    passed = ("finished" in lower or "compiling" in lower) and "error[" not in lower
+                    self._write_build_card(name, result, passed)
                 else:
                     preview = result[:120].replace("\n", " ")
                     tlog.write(Text(f"  <- {preview}", style=C_WHITE))
@@ -457,13 +457,11 @@ class HarnessApp(App):
     def _write_receipt(self, probe_num: int, result: ProbeResult) -> None:
         """Post-probe receipt — stays visible between probes."""
         wlog = self.query_one("#worker-log", RichLog)
-        et = result.terminal_event.event_type
         nid = result.probe_node_id or "unknown"
 
         wlog.write(Text(""))
         wlog.write(Text(f"PROBE {probe_num} — COMPLETE", style=f"bold {C_WHITE}"))
         wlog.write(Text("─" * 40, style=C_WHITE))
-        wlog.write(Text(f"Terminal: {et}", style=C_WHITE))
         wlog.write(Text(f"Node: {nid[:8]}...", style=C_WHITE))
         wlog.write(Text("─" * 40, style=C_WHITE))
 

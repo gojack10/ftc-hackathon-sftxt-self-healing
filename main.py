@@ -112,19 +112,13 @@ async def harness() -> None:
                 llm=probe_llm,
                 model=probe_model,
                 sifttext=sifttext,
-                context="",
                 parent_id=BUG_ROOT_NODE_ID,
                 kill_event=stop,
                 on_event=probe_event,
             )
 
             # --- Check termination ---
-            log_info("harness", f"probe complete — terminal={result.terminal_event.event_type}")
-            if result.terminal_event.event_type == "build_pass" and result.probe_node_id:
-                console.print(
-                    f"\n[bold green]Build passed! "
-                    f"Smoke test the server, then check the tree.[/bold green]"
-                )
+            log_info("harness", f"probe complete — node={result.probe_node_id}")
 
             console.print(f"\n[dim]Probe complete. Cycling…[/dim]\n")
 
