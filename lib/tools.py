@@ -146,7 +146,7 @@ CODEBASE_TOOLS = [
             "name": "bash",
             "description": (
                 "Run a bash command in the Pumpkin codebase root directory. "
-                "Output is truncated at 10K chars. "
+                "Output is truncated to the last 20K chars (~5K tokens) if too long. "
                 "Allowed: cat, head, tail, grep, find, ls, wc, sed, awk, sort, uniq, cut, tr, "
                 "file, stat, echo, pwd, cargo, git, kill, lsof, diff, timeout. "
                 "Pipes (|), chaining (&&, ;) supported. "

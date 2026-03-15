@@ -9,7 +9,7 @@ from pathlib import Path
 
 from lib.config import PUMPKIN_DIR
 
-MAX_RESULT_CHARS = 10_000
+MAX_RESULT_CHARS = 20_000  # ~5K tokens
 
 # Commands the probe is allowed to run.
 ALLOWED_COMMANDS = frozenset({
@@ -184,13 +184,16 @@ async def _run(cmd: str, cwd: str | None = None, timeout: int = 30) -> str:
 
 
 def _truncate(result: str) -> str:
-    """Truncate result if it exceeds MAX_RESULT_CHARS."""
+    """Truncate result if it exceeds MAX_RESULT_CHARS.
+
+    Keeps the TAIL of the output so that cargo build errors/success
+    messages (which appear at the end) are always visible to the model.
+    """
     if len(result) <= MAX_RESULT_CHARS:
         return result
     return (
-        result[:MAX_RESULT_CHARS]
-        + f"\n\n[TRUNCATED — {len(result):,} chars, showing first {MAX_RESULT_CHARS:,}. "
-        f"Narrow your search or use head/tail/sed to read specific line ranges.]"
+        f"[TRUNCATED — {len(result):,} chars total, showing last {MAX_RESULT_CHARS:,}]\n\n"
+        + result[-MAX_RESULT_CHARS:]
     )
 
 
