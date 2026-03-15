@@ -14,3 +14,6 @@ wheels/
 
 # Prompt files (proprietary — not committed to repo)
 prompts/
+
+# SiftText
+.sifttext/
