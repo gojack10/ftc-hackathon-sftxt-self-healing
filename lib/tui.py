@@ -17,6 +17,7 @@ from textual.widgets import Static, RichLog, Input
 
 from lib.config import BUG_ROOT_NODE_ID, BUG_TREE_ID
 from lib.llm import get_chutes_client
+from lib.log import log_event, log_info
 from lib.overseer import run_overseer
 from lib.probe import ProbeResult, run_probe
 from lib.sifttext import SiftTextClient
@@ -69,12 +70,50 @@ class TreePane(Vertical):
         )
 
 
+class TokenBar(Static):
+    """Persistent single-line token usage bar."""
+
+    def __init__(self, budget: int = 0, **kwargs):
+        if budget > 0:
+            bar = "░" * 20
+            initial = Text(f"[{bar}] 0 / {budget:,}", style=C_MUTED)
+        else:
+            initial = Text("tokens: 0", style=C_MUTED)
+        super().__init__(initial, markup=False, **kwargs)
+        self._budget = budget
+        self._used = 0
+
+    def set_tokens(self, used: int) -> None:
+        self._used = used
+        self._render_bar()
+
+    def _render_bar(self) -> None:
+        width = 20
+        if self._budget > 0:
+            ratio = min(self._used / self._budget, 1.0)
+            filled = int(ratio * width)
+            bar = "█" * filled + "░" * (width - filled)
+
+            if ratio >= 0.9:
+                color = C_RED
+            elif ratio >= 0.7:
+                color = C_AMBER
+            else:
+                color = C_MUTED
+
+            label = f"{self._used:,} / {self._budget:,}"
+            self.update(Text(f"[{bar}] {label}", style=color))
+        else:
+            self.update(Text(f"tokens: {self._used:,}", style=C_MUTED))
+
+
 class OverseerPane(Vertical):
     """Top-right: overseer reasoning (dims) + context package (bright)."""
 
     def compose(self) -> ComposeResult:
         yield PaneHeader("OVERSEER — WAITING", id="overseer-header")
         yield RichLog(id="overseer-log", wrap=True, markup=True)
+        yield TokenBar(budget=50_000, id="overseer-tokens")
 
 
 class ToolPane(Vertical):
@@ -88,9 +127,12 @@ class ToolPane(Vertical):
 class WorkerPane(Vertical):
     """Bottom-right: probe agent stream + input (/kill, smoke test)."""
 
+    PROBE_BUDGET = 50_000
+
     def compose(self) -> ComposeResult:
         yield PaneHeader("PROBE — IDLE", id="worker-header")
         yield RichLog(id="worker-log", wrap=True, markup=True)
+        yield TokenBar(budget=self.PROBE_BUDGET, id="worker-tokens")
         yield Input(placeholder="/kill", id="worker-input")
 
 
@@ -162,7 +204,6 @@ class HarnessApp(App):
         background: #1e1e1e;
         color: #8a8a8a;
         padding: 0 1;
-        dock: bottom;
     }
 
     #overseer-log, #tool-log, #worker-log {
@@ -171,9 +212,16 @@ class HarnessApp(App):
     }
 
     #worker-input {
-        dock: bottom;
+        height: auto;
         background: #1e1e1e;
         color: #ffffff;
+    }
+
+    TokenBar {
+        height: 1;
+        background: #1e1e1e;
+        color: #8a8a8a;
+        padding: 0 1;
     }
     """
 
@@ -235,6 +283,7 @@ class HarnessApp(App):
 
         llm = get_chutes_client()
         sifttext = SiftTextClient(tree_scope=BUG_TREE_ID)
+        log_info("harness", f"started (tui) tree={BUG_TREE_ID} root={BUG_ROOT_NODE_ID} model={self.model}")
 
         try:
             await self._refresh_tree(sifttext)
@@ -243,6 +292,7 @@ class HarnessApp(App):
             while self.max_probes == 0 or probe_num < self.max_probes:
                 probe_num += 1
                 self._probe_count = probe_num
+                log_info("harness", f"=== Probe {probe_num} ===")
 
                 # Collapse logo after first probe starts
                 if probe_num == 1:
@@ -263,6 +313,7 @@ class HarnessApp(App):
                 )
 
                 if not briefing.strip():
+                    log_info("harness", "empty briefing — retrying")
                     self.query_one("#overseer-log", RichLog).write(
                         Text("Empty briefing — retrying", style=f"bold {C_AMBER}")
                     )
@@ -277,6 +328,8 @@ class HarnessApp(App):
                 self._set_header("worker-header", f"PROBE {probe_num} — WORK", C_BLUE)
                 wlog.clear()
                 self.query_one("#tool-log", RichLog).clear()
+                self.query_one("#worker-tokens", TokenBar).set_tokens(0)
+                self.query_one("#overseer-tokens", TokenBar).set_tokens(0)
 
                 result: ProbeResult = await run_probe(
                     llm=llm,
@@ -292,6 +345,7 @@ class HarnessApp(App):
                 self._kill_event = None
 
                 # Refresh tree + show receipt
+                log_info("harness", f"probe {probe_num} complete — terminal={result.terminal_event.event_type}")
                 await self._refresh_tree(sifttext)
                 self._write_receipt(probe_num, result)
 
@@ -313,6 +367,7 @@ class HarnessApp(App):
     # ── Event callbacks ──────────────────────────────────────────────────
 
     async def _ev_overseer(self, event: str, data: dict) -> None:
+        log_event("overseer", event, data)
         log = self.query_one("#overseer-log", RichLog)
 
         match event:
@@ -324,12 +379,8 @@ class HarnessApp(App):
                 preview = data["result"][:120].replace("\n", " ")
                 log.write(Text(f"  ← {preview}", style=C_MUTED))
             case "tokens":
-                log.write(
-                    Text(
-                        f"tokens: {data['total_tokens']} total "
-                        f"({data['prompt_tokens']}p + {data['completion_tokens']}c)",
-                        style=C_MUTED,
-                    )
+                self.query_one("#overseer-tokens", TokenBar).set_tokens(
+                    data["total_tokens"]
                 )
             case "briefing":
                 # Reasoning above already dimmed via tool_call/result styling.
@@ -346,6 +397,7 @@ class HarnessApp(App):
                 log.write(Text("Watching for result…", style=C_MUTED))
 
     async def _ev_probe(self, event: str, data: dict) -> None:
+        log_event("probe", event, data)
         wlog = self.query_one("#worker-log", RichLog)
         tlog = self.query_one("#tool-log", RichLog)
 
@@ -410,12 +462,8 @@ class HarnessApp(App):
                 )
 
             case "tokens":
-                wlog.write(
-                    Text(
-                        f"tokens: {data['total_tokens']} total "
-                        f"({data['prompt_tokens']}p + {data['completion_tokens']}c)",
-                        style=C_MUTED,
-                    )
+                self.query_one("#worker-tokens", TokenBar).set_tokens(
+                    data["total_tokens"]
                 )
 
             case "done":

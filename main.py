@@ -9,6 +9,7 @@ from rich.text import Text
 
 from lib.config import BUG_ROOT_NODE_ID, BUG_TREE_ID
 from lib.llm import get_chutes_client
+from lib.log import log_event, log_info
 from lib.overseer import run_overseer
 from lib.probe import ProbeResult, run_probe
 from lib.sifttext import SiftTextClient
@@ -22,6 +23,7 @@ MAX_PROBES = 0  # 0 = unlimited
 
 async def overseer_event(event: str, data: dict) -> None:
     """Headless console output for overseer events."""
+    log_event("overseer", event, data)
     match event:
         case "tool_call":
             console.print(f"  [dim]overseer → {data['name']}({_short_args(data['args'])})[/dim]")
@@ -36,6 +38,7 @@ async def overseer_event(event: str, data: dict) -> None:
 
 async def probe_event(event: str, data: dict) -> None:
     """Headless console output for probe events."""
+    log_event("probe", event, data)
     match event:
         case "phase":
             phase = data["phase"]
@@ -88,6 +91,7 @@ async def harness() -> None:
         title="[bold]FtC Agent Harness[/bold]",
         border_style="bright_white",
     ))
+    log_info("harness", f"started tree={BUG_TREE_ID} root={BUG_ROOT_NODE_ID} model={MODEL}")
 
     llm = get_chutes_client()
     sifttext = SiftTextClient(tree_scope=BUG_TREE_ID)
@@ -97,6 +101,7 @@ async def harness() -> None:
         while True:
             probe_num += 1
             console.rule(f"[bold purple]Probe {probe_num}[/bold purple]")
+            log_info("harness", f"=== Probe {probe_num} ===")
 
             # --- Overseer phase ---
             console.print("\n[bold purple]Overseer analyzing tree…[/bold purple]")
@@ -109,6 +114,7 @@ async def harness() -> None:
             )
 
             if not briefing.strip():
+                log_info("harness", "empty briefing — retrying")
                 console.print("[yellow]Overseer returned empty briefing. Retrying…[/yellow]")
                 continue
 
@@ -127,6 +133,7 @@ async def harness() -> None:
             )
 
             # --- Check termination ---
+            log_info("harness", f"probe {probe_num} complete — terminal={result.terminal_event.event_type}")
             if result.terminal_event.event_type == "build_pass" and result.probe_node_id:
                 console.print(
                     f"\n[bold green]Build passed on probe {probe_num}. "
