@@ -61,11 +61,6 @@ def log_event(source: str, event: str, data: dict) -> None:
                 data.get("completion_tokens"),
                 suffix,
             )
-        case "phase":
-            logger.info("[%s] ── %s ──", source, data.get("phase", "").upper())
-        case "briefing":
-            content = data.get("content", "")[:400].replace("\n", " | ")
-            logger.info("[%s] briefing: %s", source, content)
         case "reasoning":
             content = data.get("content", "")
             if content:

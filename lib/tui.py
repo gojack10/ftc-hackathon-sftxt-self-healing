@@ -130,7 +130,7 @@ class WorkerPane(Vertical):
 
 
 class HarnessApp(App):
-    """4-pane TUI for the self-healing agent harness."""
+    """3-pane TUI for the self-healing agent harness."""
 
     ACCENT_COLOR = "#ffffff"
     SHOW_FOOTER = False
@@ -355,17 +355,6 @@ class HarnessApp(App):
         tlog = self.query_one("#tool-log", RichLog)
 
         match event:
-            case "phase":
-                phase = data["phase"]
-                color = C_WHITE if phase == "work" else C_AMBER
-                wlog.write(Text(f"── {phase.upper()} ──", style=f"bold {color}"))
-                if phase == "document":
-                    self._set_header(
-                        "worker-header",
-                        f"PROBE {self._probe_count} — DOCUMENT",
-                        C_AMBER,
-                    )
-
             case "tool_call":
                 name = data["name"]
                 self._set_header("tool-header", f"-> {name}", C_WHITE)

@@ -1,4 +1,4 @@
-"""Harness main loop — probe → document → repeat."""
+"""Harness main loop — probe → repeat."""
 
 import asyncio
 import os
@@ -24,10 +24,6 @@ async def probe_event(event: str, data: dict) -> None:
     """Headless console output for probe events."""
     log_event("probe", event, data)
     match event:
-        case "phase":
-            phase = data["phase"]
-            color = "cyan" if phase == "work" else "yellow"
-            console.print(f"\n[bold {color}]── Phase: {phase.upper()} ──[/bold {color}]")
         case "tool_call":
             console.print(f"  [dim]probe → {data['name']}({_short_args(data['args'])})[/dim]")
         case "tool_result":
@@ -66,7 +62,7 @@ def _short_args(args: dict) -> str:
 
 
 async def harness() -> None:
-    """Main loop: probe → document → repeat until resolved."""
+    """Main loop: probe → repeat until resolved."""
     if not BUG_TREE_ID or not BUG_ROOT_NODE_ID:
         console.print("[red]Set BUG_TREE_ID and BUG_ROOT_NODE_ID in .env[/red]")
         sys.exit(1)
