@@ -142,7 +142,6 @@ async def harness() -> None:
                 sifttext=sifttext,
                 context=briefing,
                 parent_id=BUG_ROOT_NODE_ID,
-                probe_number=probe_num,
                 kill_event=stop,
                 on_event=probe_event,
             )

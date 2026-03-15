@@ -40,16 +40,11 @@ LOGO = """\
 
 LOGO_COLLAPSED = "SIFTTEXT — SELF-HEALING AGENT"
 
-# Design tokens
-C_BLUE = "#5a8cc7"
+# Design tokens — SUPERHOT TTY palette (ANSI 8-color safe)
+C_WHITE = "#ffffff"
 C_GREEN = "#6b9b7a"
 C_AMBER = "#b8853d"
-C_RED = "#b85450"
-C_PURPLE = "#7a5a8b"
-C_GRAY = "#4a4a4a"
-C_BODY = "#d0d0d0"
-C_MUTED = "#8a8a8a"
-C_PRIMARY = "#ffffff"
+C_RED   = "#b85450"
 
 
 # ── Pane Widgets ─────────────────────────────────────────────────────────────
@@ -66,7 +61,7 @@ class TreePane(Vertical):
         yield Static(LOGO, id="logo")
         yield RichLog(id="tree-log", wrap=True, markup=True)
         yield Static(
-            "0 probes — 0 ruled_out — 0 warn — 0 ✓", id="tree-stats"
+            "0 probes — 0 ruled_out — 0 warn — 0 *", id="tree-stats"
         )
 
 
@@ -76,9 +71,9 @@ class TokenBar(Static):
     def __init__(self, budget: int = 0, **kwargs):
         if budget > 0:
             bar = "░" * 20
-            initial = Text(f"[{bar}] 0 / {budget:,}", style=C_MUTED)
+            initial = Text(f"[{bar}] 0 / {budget:,}", style=C_WHITE)
         else:
-            initial = Text("tokens: 0", style=C_MUTED)
+            initial = Text("tokens: 0", style=C_WHITE)
         super().__init__(initial, markup=False, **kwargs)
         self._budget = budget
         self._used = 0
@@ -99,12 +94,12 @@ class TokenBar(Static):
             elif ratio >= 0.7:
                 color = C_AMBER
             else:
-                color = C_MUTED
+                color = C_WHITE
 
             label = f"{self._used:,} / {self._budget:,}"
             self.update(Text(f"[{bar}] {label}", style=color))
         else:
-            self.update(Text(f"tokens: {self._used:,}", style=C_MUTED))
+            self.update(Text(f"tokens: {self._used:,}", style=C_WHITE))
 
 
 class OverseerPane(Vertical):
@@ -142,24 +137,24 @@ class WorkerPane(Vertical):
 class HarnessApp(App):
     """4-pane TUI for the self-healing agent harness."""
 
-    ACCENT_COLOR = "#333333"
+    ACCENT_COLOR = "#ffffff"
 
     CSS = """
     Screen {
-        background: #0f0f0f;
+        background: #000000;
     }
 
     * {
-        scrollbar-color: #333333;
-        scrollbar-color-hover: #4a4a4a;
-        scrollbar-color-active: #8a8a8a;
-        scrollbar-background: #151515;
-        scrollbar-background-hover: #151515;
-        scrollbar-background-active: #151515;
+        scrollbar-color: #ffffff;
+        scrollbar-color-hover: #ffffff;
+        scrollbar-color-active: #ffffff;
+        scrollbar-background: #000000;
+        scrollbar-background-hover: #000000;
+        scrollbar-background-active: #000000;
     }
 
     *:focus {
-        border: solid #333333;
+        border: solid #ffffff;
     }
 
     #main-grid {
@@ -174,14 +169,14 @@ class HarnessApp(App):
 
     TreePane, OverseerPane, ToolPane, WorkerPane {
         height: 1fr;
-        background: #151515;
-        border: solid #333333;
+        background: #000000;
+        border: solid #ffffff;
         padding: 0 1;
     }
 
     PaneHeader {
         height: 1;
-        background: #1e1e1e;
+        background: #000000;
         color: #ffffff;
         text-style: bold;
         padding: 0 1;
@@ -189,38 +184,38 @@ class HarnessApp(App):
     }
 
     #logo {
-        color: #5a8cc7;
+        color: #ffffff;
         height: auto;
         max-height: 11;
     }
 
     #tree-log {
         height: 1fr;
-        color: #d0d0d0;
+        color: #ffffff;
     }
 
     #tree-stats {
         height: 1;
-        background: #1e1e1e;
-        color: #8a8a8a;
+        background: #000000;
+        color: #ffffff;
         padding: 0 1;
     }
 
     #overseer-log, #tool-log, #worker-log {
         height: 1fr;
-        color: #d0d0d0;
+        color: #ffffff;
     }
 
     #worker-input {
         height: auto;
-        background: #1e1e1e;
+        background: #000000;
         color: #ffffff;
     }
 
     TokenBar {
         height: 1;
-        background: #1e1e1e;
-        color: #8a8a8a;
+        background: #000000;
+        color: #ffffff;
         padding: 0 1;
     }
     """
@@ -270,7 +265,7 @@ class HarnessApp(App):
             self.run_worker(self._cmd_refresh_tree())
         else:
             # Freeform input (smoke test observations, etc.)
-            wlog.write(Text(f"operator: {cmd}", style=C_BODY))
+            wlog.write(Text(f"operator: {cmd}", style=C_WHITE))
 
     # ── Harness loop ─────────────────────────────────────────────────────
 
@@ -299,11 +294,11 @@ class HarnessApp(App):
                 # Collapse logo after first probe starts
                 if probe_num == 1:
                     self.query_one("#logo", Static).update(
-                        Text(LOGO_COLLAPSED, style=f"bold {C_BLUE}")
+                        Text(LOGO_COLLAPSED, style=f"bold {C_WHITE}")
                     )
 
                 # ── Overseer ──────────────────────────────────────────
-                self._set_header("overseer-header", "OVERSEER — ROUTING", C_PURPLE)
+                self._set_header("overseer-header", "OVERSEER — ROUTING", C_WHITE)
                 self.query_one("#overseer-log", RichLog).clear()
 
                 briefing = await run_overseer(
@@ -321,13 +316,13 @@ class HarnessApp(App):
                     )
                     continue
 
-                self._set_header("overseer-header", "OVERSEER — WATCHING", C_PURPLE)
+                self._set_header("overseer-header", "OVERSEER — WATCHING", C_WHITE)
 
                 # ── Probe ─────────────────────────────────────────────
                 kill_event = asyncio.Event()
                 self._kill_event = kill_event
 
-                self._set_header("worker-header", f"PROBE {probe_num} — WORK", C_BLUE)
+                self._set_header("worker-header", f"PROBE {probe_num} — WORK", C_WHITE)
                 wlog.clear()
                 self.query_one("#tool-log", RichLog).clear()
                 self.query_one("#worker-tokens", TokenBar).set_tokens(0)
@@ -339,7 +334,6 @@ class HarnessApp(App):
                     sifttext=sifttext,
                     context=briefing,
                     parent_id=BUG_ROOT_NODE_ID,
-                    probe_number=probe_num,
                     kill_event=kill_event,
                     on_event=self._ev_probe,
                 )
@@ -375,11 +369,11 @@ class HarnessApp(App):
         match event:
             case "tool_call":
                 log.write(
-                    Text(f"→ {data['name']}({_short_args(data['args'])})", style=C_MUTED)
+                    Text(f"-> {data['name']}({_short_args(data['args'])})", style=C_WHITE)
                 )
             case "tool_result":
                 preview = data["result"][:120].replace("\n", " ")
-                log.write(Text(f"  ← {preview}", style=C_MUTED))
+                log.write(Text(f"  <- {preview}", style=C_WHITE))
             case "tokens":
                 self.query_one("#overseer-tokens", TokenBar).set_tokens(
                     data["total_tokens"]
@@ -390,16 +384,16 @@ class HarnessApp(App):
             case "briefing":
                 # Reasoning above already dimmed via tool_call/result styling.
                 # Briefing content stays bright.
-                log.write(Text("─" * 40, style=C_MUTED))
+                log.write(Text("─" * 40, style=C_WHITE))
                 for line in data["content"].split("\n"):
                     is_heading = any(
                         kw in line.upper()
                         for kw in ("ASSIGNMENT", "STARTING", "CONTEXT", "RULED", "WARN")
                     )
-                    style = f"bold {C_BODY}" if is_heading else C_BODY
+                    style = f"bold {C_WHITE}" if is_heading else C_WHITE
                     log.write(Text(line, style=style))
                 log.write(Text(""))
-                log.write(Text("Watching for result…", style=C_MUTED))
+                log.write(Text("Watching for result...", style=C_WHITE))
 
     async def _ev_probe(self, event: str, data: dict) -> None:
         log_event("probe", event, data)
@@ -409,7 +403,7 @@ class HarnessApp(App):
         match event:
             case "phase":
                 phase = data["phase"]
-                color = C_BLUE if phase == "work" else C_AMBER
+                color = C_WHITE if phase == "work" else C_AMBER
                 wlog.write(Text(f"── {phase.upper()} ──", style=f"bold {color}"))
                 if phase == "document":
                     self._set_header(
@@ -420,9 +414,9 @@ class HarnessApp(App):
 
             case "tool_call":
                 name = data["name"]
-                self._set_header("tool-header", f"→ {name}", C_PRIMARY)
+                self._set_header("tool-header", f"-> {name}", C_WHITE)
                 tlog.write(
-                    Text(f"→ {name}({_short_args(data['args'])})", style=C_BODY)
+                    Text(f"-> {name}({_short_args(data['args'])})", style=C_WHITE)
                 )
                 # Increment stats from documentation tool calls
                 if name == "add_ruled_out":
@@ -447,11 +441,11 @@ class HarnessApp(App):
                     self._write_build_card(name, result, passed)
                 else:
                     preview = result[:120].replace("\n", " ")
-                    tlog.write(Text(f"  ← {preview}", style=C_MUTED))
+                    tlog.write(Text(f"  <- {preview}", style=C_WHITE))
 
             case "assistant":
                 if data.get("content"):
-                    wlog.write(Text(data["content"], style=C_BODY))
+                    wlog.write(Text(data["content"], style=C_WHITE))
 
             case "terminal":
                 et = data["event_type"]
@@ -477,7 +471,7 @@ class HarnessApp(App):
 
             case "done":
                 nid = data.get("probe_node_id") or "unknown"
-                wlog.write(Text(f"Documented → {nid[:8]}…", style=C_MUTED))
+                wlog.write(Text(f"Documented -> {nid[:8]}...", style=C_WHITE))
 
     # ── UI helpers ───────────────────────────────────────────────────────
 
@@ -510,11 +504,11 @@ class HarnessApp(App):
         nid = result.probe_node_id or "unknown"
 
         wlog.write(Text(""))
-        wlog.write(Text(f"PROBE {probe_num} — COMPLETE", style=f"bold {C_PRIMARY}"))
-        wlog.write(Text("─" * 40, style=C_MUTED))
-        wlog.write(Text(f"Terminal: {et}", style=C_BODY))
-        wlog.write(Text(f"Node: {nid[:8]}…", style=C_BODY))
-        wlog.write(Text("─" * 40, style=C_MUTED))
+        wlog.write(Text(f"PROBE {probe_num} — COMPLETE", style=f"bold {C_WHITE}"))
+        wlog.write(Text("─" * 40, style=C_WHITE))
+        wlog.write(Text(f"Terminal: {et}", style=C_WHITE))
+        wlog.write(Text(f"Node: {nid[:8]}...", style=C_WHITE))
+        wlog.write(Text("─" * 40, style=C_WHITE))
 
     async def _refresh_tree(self, sifttext: SiftTextClient) -> None:
         """Reload tree outline from SiftText and update the display."""
@@ -524,17 +518,17 @@ class HarnessApp(App):
             tlog.clear()
 
             for line in str(outline).split("\n"):
-                color = C_BODY
-                if "[✓]" in line:
+                color = C_WHITE
+                if "[*]" in line:
                     color = C_GREEN
                 elif "[~]" in line:
-                    color = C_BLUE
+                    color = C_WHITE
                 elif "[x]" in line:
-                    color = C_GRAY
+                    color = C_RED
                 elif "[/]" in line:
                     color = C_AMBER
                 elif "[ ]" in line:
-                    color = C_MUTED
+                    color = C_WHITE
                 tlog.write(Text(line, style=color))
 
             self._update_stats()
@@ -555,7 +549,7 @@ class HarnessApp(App):
             f"{self._probe_count} probes — "
             f"{self._ruled_out_count} ruled_out — "
             f"{self._warning_count} warn — "
-            f"{self._resolved_count} ✓ — "
+            f"{self._resolved_count} * — "
             f"{total_io:,}tok ({self._total_prompt_tokens:,}in {self._total_completion_tokens:,}out)"
         )
 
@@ -569,7 +563,7 @@ def _short_args(args: dict) -> str:
     for k, v in args.items():
         s = str(v)
         if len(s) > 40:
-            s = s[:37] + "…"
+            s = s[:37] + "..."
         parts.append(f"{k}={s}")
     return ", ".join(parts)
 
