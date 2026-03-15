@@ -1,0 +1,39 @@
+# models.toml — declarative LLM configuration
+# Copy to models.toml and fill in. API keys stay in .env.
+#
+# Three layers:
+#   endpoints — named URLs + which .env var holds the API key
+#   profiles  — codename → endpoint + model combo (Buckshot Roulette OST)
+#   pipeline  — which profile each harness role uses
+
+[endpoints.chutes]
+url = "https://llm.chutes.ai/v1"
+api_key_env = "CHUTES_API_KEY"
+
+[endpoints.openrouter]
+url = "https://openrouter.ai/api/v1"
+api_key_env = "OPENROUTER_API_KEY"
+
+[profiles.SOCKET_CALIBRATION]
+endpoint = "chutes"
+model = "openai/gpt-oss-120b-TEE"
+
+[profiles.MONOCHROME_LCD]
+endpoint = "openrouter"
+model = "deepseek/deepseek-r1"
+
+[profiles.OVERDOSE_CASINO]
+endpoint = "chutes"
+model = "qwen/qwen3-235b-a22b"
+
+[profiles.DESOLATE]
+endpoint = "openrouter"
+model = "anthropic/claude-3.5-sonnet"
+
+[profiles.70K]
+endpoint = "chutes"
+model = "meta-llama/llama-4-maverick"
+
+[pipeline]
+overseer = "SOCKET_CALIBRATION"
+probe = "SOCKET_CALIBRATION"

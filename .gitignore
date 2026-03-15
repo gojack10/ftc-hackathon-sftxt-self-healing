@@ -12,6 +12,9 @@ wheels/
 # Environment variables
 .env
 
+# Model config (secrets resolved from .env)
+models.toml
+
 # Prompt files (proprietary — not committed to repo)
 prompts/
 

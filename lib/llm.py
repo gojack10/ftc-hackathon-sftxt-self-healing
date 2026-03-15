@@ -1,4 +1,4 @@
-"""LLM client factory. OpenAI-compatible for both Chutes and OpenRouter."""
+"""LLM client factory. Reads models.toml for endpoint/model configuration."""
 
 import os
 from pathlib import Path
@@ -14,6 +14,8 @@ import kalibr  # noqa: E402
 from kalibr.collector import FileSpanExporter, setup_collector  # noqa: E402
 from kalibr.instrumentation import auto_instrument  # noqa: E402
 from openai import AsyncOpenAI  # noqa: E402
+
+from lib.config import RoleConfig, load_models_config  # noqa: E402
 
 # ── Kalibr: manual setup with logs/ file path ────────────────────────────────
 
@@ -34,32 +36,34 @@ _provider.add_span_processor(
 
 auto_instrument(["openai", "anthropic", "google"])
 
-# ── Client singletons ────────────────────────────────────────────────────────
+# ── Config-driven clients ─────────────────────────────────────────────────────
 
-CHUTES_BASE_URL = "https://llm.chutes.ai/v1"
-OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
-
-_chutes_client: AsyncOpenAI | None = None
-_openrouter_client: AsyncOpenAI | None = None
+_roles: dict[str, RoleConfig] | None = None
+_clients: dict[str, AsyncOpenAI] = {}
 
 
-def get_chutes_client() -> AsyncOpenAI:
-    """Get or create the shared Chutes client."""
-    global _chutes_client
-    if _chutes_client is None:
-        api_key = os.environ.get("CHUTES_API_KEY")
-        if not api_key:
-            raise SystemExit("Error: Set CHUTES_API_KEY environment variable")
-        _chutes_client = AsyncOpenAI(api_key=api_key, base_url=CHUTES_BASE_URL)
-    return _chutes_client
+def _ensure_loaded() -> dict[str, RoleConfig]:
+    global _roles
+    if _roles is None:
+        _roles = load_models_config()
+    return _roles
 
 
-def get_openrouter_client() -> AsyncOpenAI:
-    """Get or create the shared OpenRouter client."""
-    global _openrouter_client
-    if _openrouter_client is None:
-        api_key = os.environ.get("OPENROUTER_API_KEY")
-        if not api_key:
-            raise SystemExit("Error: Set OPENROUTER_API_KEY environment variable")
-        _openrouter_client = AsyncOpenAI(api_key=api_key, base_url=OPENROUTER_BASE_URL)
-    return _openrouter_client
+def get_client(role: str) -> AsyncOpenAI:
+    """Get or create the AsyncOpenAI client for a pipeline role."""
+    if role not in _clients:
+        roles = _ensure_loaded()
+        rc = roles.get(role)
+        if not rc:
+            raise SystemExit(f"Error: no pipeline role '{role}' in models.toml")
+        _clients[role] = AsyncOpenAI(api_key=rc.api_key, base_url=rc.url)
+    return _clients[role]
+
+
+def get_model(role: str) -> str:
+    """Get the model string for a pipeline role."""
+    roles = _ensure_loaded()
+    rc = roles.get(role)
+    if not rc:
+        raise SystemExit(f"Error: no pipeline role '{role}' in models.toml")
+    return rc.model

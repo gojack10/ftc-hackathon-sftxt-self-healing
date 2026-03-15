@@ -16,7 +16,7 @@ from textual.containers import Horizontal, Vertical
 from textual.widgets import Static, RichLog, Input
 
 from lib.config import BUG_ROOT_NODE_ID, BUG_TREE_ID
-from lib.llm import get_chutes_client
+from lib.llm import get_client, get_model
 from lib.log import log_event, log_info
 from lib.overseer import run_overseer
 from lib.probe import ProbeResult, run_probe
@@ -24,7 +24,6 @@ from lib.sifttext import SiftTextClient
 
 # ── Constants ────────────────────────────────────────────────────────────────
 
-MODEL = "openai/gpt-oss-120b-TEE"
 MAX_PROBES = 0  # 0 = unlimited
 
 LOGO = """\
@@ -222,9 +221,8 @@ class HarnessApp(App):
 
     BINDINGS = [("ctrl+q", "quit", "Quit")]
 
-    def __init__(self, model: str = MODEL, max_probes: int = MAX_PROBES):
+    def __init__(self, max_probes: int = MAX_PROBES):
         super().__init__()
-        self.model = model
         self.max_probes = max_probes
         self._kill_event: asyncio.Event | None = None
         self._probe_count = 0
@@ -278,9 +276,12 @@ class HarnessApp(App):
             )
             return
 
-        llm = get_chutes_client()
+        overseer_llm = get_client("overseer")
+        probe_llm = get_client("probe")
+        overseer_model = get_model("overseer")
+        probe_model = get_model("probe")
         sifttext = SiftTextClient(tree_scope=BUG_TREE_ID)
-        log_info("harness", f"started (tui) tree={BUG_TREE_ID} root={BUG_ROOT_NODE_ID} model={self.model}")
+        log_info("harness", f"started (tui) tree={BUG_TREE_ID} root={BUG_ROOT_NODE_ID} overseer={overseer_model} probe={probe_model}")
 
         try:
             await self._refresh_tree(sifttext)
@@ -302,8 +303,8 @@ class HarnessApp(App):
                 self.query_one("#overseer-log", RichLog).clear()
 
                 briefing = await run_overseer(
-                    llm=llm,
-                    model=self.model,
+                    llm=overseer_llm,
+                    model=overseer_model,
                     sifttext=sifttext,
                     tree_id=BUG_TREE_ID,
                     on_event=self._ev_overseer,
@@ -329,8 +330,8 @@ class HarnessApp(App):
                 self.query_one("#overseer-tokens", TokenBar).set_tokens(0)
 
                 result: ProbeResult = await run_probe(
-                    llm=llm,
-                    model=self.model,
+                    llm=probe_llm,
+                    model=probe_model,
                     sifttext=sifttext,
                     context=briefing,
                     parent_id=BUG_ROOT_NODE_ID,
