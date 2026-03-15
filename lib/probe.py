@@ -13,7 +13,6 @@ from lib.dispatch import execute_codebase_tool, execute_documentation_tool
 from lib.sifttext import SiftTextClient
 from lib.tools import CODEBASE_TOOLS, DOCUMENTATION_TOOLS
 
-WORK_MAX_TURNS = 30
 DOC_MAX_TURNS = 10
 
 
@@ -67,11 +66,10 @@ async def run_probe(
     work_prompt = load_prompt("probe_work").replace("{context}", context)
     messages: list[dict] = [{"role": "system", "content": work_prompt}]
 
-    terminal = TerminalEvent(event_type="budget_exceeded", output="Max turns reached.")
     last_build_output = ""
     last_build_passed = False
 
-    for turn in range(WORK_MAX_TURNS):
+    while True:
         # Check kill signal
         if kill_event and kill_event.is_set():
             terminal = TerminalEvent("operator_kill", "Killed by operator.")
@@ -135,7 +133,13 @@ async def run_probe(
             try:
                 result = await execute_codebase_tool(name, args)
             except Exception as e:
-                result = f"Error: {e}"
+                result = json.dumps({
+                    "error": (
+                        f"Tool '{name}' crashed: {type(e).__name__}: {e}. "
+                        f"You called it with: {json.dumps(args, default=str)}. "
+                        f"Check your parameter names and values and try again."
+                    )
+                })
 
             await emit("tool_result", {"phase": "work", "name": name, "args": args, "result": result[:500]})
             messages.append({"role": "tool", "tool_call_id": tc.id, "content": result})
@@ -196,7 +200,13 @@ async def run_probe(
             try:
                 result = await execute_documentation_tool(sifttext, name, args)
             except Exception as e:
-                result = f"Error: {e}"
+                result = json.dumps({
+                    "error": (
+                        f"Tool '{name}' crashed: {type(e).__name__}: {e}. "
+                        f"You called it with: {json.dumps(args, default=str)}. "
+                        f"Check your parameter names and values and try again."
+                    )
+                })
 
             await emit("tool_result", {"phase": "document", "name": name, "result": result[:500]})
             messages.append({"role": "tool", "tool_call_id": tc.id, "content": result})
