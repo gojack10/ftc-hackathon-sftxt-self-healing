@@ -54,8 +54,14 @@ async def execute_tool(
     sifttext: SiftTextClient,
     *,
     code_revoked: bool = False,
+    tree_id: str = "",
+    parent_id: str = "",
 ) -> str:
-    """Dispatch a tool call. When code_revoked, code tools return an error."""
+    """Dispatch a tool call. When code_revoked, code tools return an error.
+
+    tree_id and parent_id are force-injected into tree tool calls so the
+    model can't hallucinate UUIDs.
+    """
     # Code tools gated by revocation flag
     if name in CODE_TOOL_NAMES:
         if code_revoked:
@@ -68,6 +74,15 @@ async def execute_tool(
     # signal_done — return signal string for harness to detect
     if name == "signal_done":
         return json.dumps({"signal": "done"})
+
+    # Force-inject tree_id and parent_id so models can't hallucinate UUIDs
+    if tree_id:
+        if name in ("get_outline", "search"):
+            args["tree_id"] = tree_id
+        if name == "create_node":
+            args["parent_id"] = parent_id or tree_id
+    if parent_id and name == "create_node":
+        args.setdefault("parent_id", parent_id)
 
     # Tree tools route through SiftTextClient
     try:

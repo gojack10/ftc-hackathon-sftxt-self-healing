@@ -14,11 +14,10 @@ AGENT_TOOLS = [
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "tree_id": {"type": "string", "description": "UUID of the tree"},
                     "max_depth": {"type": "integer", "description": "Max depth to show (default 2)"},
                     "node_id": {"type": "string", "description": "Start from this node instead of root"},
                 },
-                "required": ["tree_id"],
+                "required": [],
             },
         },
     },
@@ -45,9 +44,8 @@ AGENT_TOOLS = [
                 "type": "object",
                 "properties": {
                     "query": {"type": "string", "description": "Search query"},
-                    "tree_id": {"type": "string", "description": "UUID of the tree to search within"},
                 },
-                "required": ["query", "tree_id"],
+                "required": ["query"],
             },
         },
     },
@@ -62,10 +60,9 @@ AGENT_TOOLS = [
                 "properties": {
                     "name": {"type": "string", "description": "Node name, e.g. 'Probe 3: NBT Format Fix'"},
                     "scope": {"type": "string", "description": "What this probe explored"},
-                    "parent_id": {"type": "string", "description": "Parent node UUID (bug root or your probe node)"},
                     "crystallization": {"type": "string", "description": "Detailed findings, code changes, build output"},
                 },
-                "required": ["name", "scope", "parent_id", "crystallization"],
+                "required": ["name", "scope", "crystallization"],
             },
         },
     },
