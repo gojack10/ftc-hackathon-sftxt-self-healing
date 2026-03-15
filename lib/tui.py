@@ -235,7 +235,6 @@ class HarnessApp(App):
         self.max_probes = max_probes
         self._kill_event: asyncio.Event | None = None
         self._human_input_queue: asyncio.Queue | None = None
-        self._probe_count = 0
         self._sifttext: SiftTextClient | None = None
 
     def compose(self) -> ComposeResult:
@@ -292,14 +291,13 @@ class HarnessApp(App):
         try:
             await self._refresh_tree(sifttext)
 
-            probe_num = 0
-            while self.max_probes == 0 or probe_num < self.max_probes:
-                probe_num += 1
-                self._probe_count = probe_num
-                log_info("harness", f"=== Probe {probe_num} ===")
+            probe_count = 0
+            while self.max_probes == 0 or probe_count < self.max_probes:
+                probe_count += 1
+                log_info("harness", f"=== Probe {probe_count} ===")
 
                 # Collapse logo after first probe starts
-                if probe_num == 1:
+                if probe_count == 1:
                     self.query_one("#logo", Static).update(
                         Text(LOGO_COLLAPSED, style=f"bold {C_WHITE}")
                     )
@@ -310,7 +308,7 @@ class HarnessApp(App):
                 human_q: asyncio.Queue = asyncio.Queue()
                 self._human_input_queue = human_q
 
-                self._set_header("worker-header", f"PROBE {probe_num} — WORK", C_WHITE)
+                self._set_header("worker-header", "PROBE — WORK", C_WHITE)
                 wlog.clear()
                 self.query_one("#tool-log", RichLog).clear()
                 self.query_one("#worker-tokens", TokenBar).set_tokens(0)
@@ -321,7 +319,6 @@ class HarnessApp(App):
                     sifttext=sifttext,
                     parent_id=BUG_ROOT_NODE_ID,
                     sifttext_tree_id=BUG_TREE_ID,
-                    probe_num=probe_num,
                     kill_event=kill_event,
                     on_event=self._ev_probe,
                     human_input_queue=human_q,
@@ -331,13 +328,11 @@ class HarnessApp(App):
                 self._human_input_queue = None
 
                 # Refresh tree + show receipt
-                log_info("harness", f"probe {probe_num} complete — node={result.probe_node_id}")
+                log_info("harness", f"probe {probe_count} complete — node={result.probe_node_id}")
                 await self._refresh_tree(sifttext)
-                self._write_receipt(probe_num, result)
+                self._write_receipt(result)
 
-                self._set_header(
-                    "worker-header", f"PROBE {probe_num} — DONE", C_WHITE
-                )
+                self._set_header("worker-header", "PROBE — DONE", C_WHITE)
 
             wlog.write(
                 Text(f"Reached max probes ({self.max_probes})", style=f"bold {C_AMBER}")
@@ -365,7 +360,7 @@ class HarnessApp(App):
                 ))
                 self._set_header(
                     "worker-header",
-                    f"PROBE {self._probe_count} — TREE ONLY",
+                    "PROBE — TREE ONLY",
                     C_AMBER,
                 )
 
@@ -411,7 +406,7 @@ class HarnessApp(App):
                 wlog.write(Text(f"\nTERMINAL: {et}", style=f"bold {color}"))
                 self._set_header(
                     "worker-header",
-                    f"PROBE {self._probe_count} — {et.upper()}",
+                    f"PROBE — {et.upper()}",
                     color,
                 )
 
@@ -434,7 +429,7 @@ class HarnessApp(App):
                 ))
                 self._set_header(
                     "worker-header",
-                    f"PROBE {self._probe_count} — WAITING FOR HUMAN",
+                    "PROBE — WAITING FOR HUMAN",
                     C_AMBER,
                 )
 
@@ -466,13 +461,13 @@ class HarnessApp(App):
             tlog.write(Text(f"│ {line[:w]}", style=c))
         tlog.write(Text(bot, style=f"bold {c}"))
 
-    def _write_receipt(self, probe_num: int, result: ProbeResult) -> None:
+    def _write_receipt(self, result: ProbeResult) -> None:
         """Post-probe receipt — stays visible between probes."""
         wlog = self.query_one("#worker-log", RichLog)
         nid = result.probe_node_id or "unknown"
 
         wlog.write(Text(""))
-        wlog.write(Text(f"PROBE {probe_num} — COMPLETE", style=f"bold {C_WHITE}"))
+        wlog.write(Text("PROBE — COMPLETE", style=f"bold {C_WHITE}"))
         wlog.write(Text("─" * 40, style=C_WHITE))
         wlog.write(Text(f"Node: {nid[:8]}...", style=C_WHITE))
         wlog.write(Text("─" * 40, style=C_WHITE))

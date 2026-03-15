@@ -26,7 +26,6 @@ async def run_probe(
     sifttext: SiftTextClient,
     parent_id: str,
     sifttext_tree_id: str = "",
-    probe_num: int = 1,
     kill_event: asyncio.Event | None = None,
     on_event: Callable[[str, dict], Awaitable[None]] | None = None,
     human_input_queue: asyncio.Queue | None = None,
@@ -43,8 +42,6 @@ async def run_probe(
         sifttext: Initialized SiftTextClient scoped to the bug tree.
         parent_id: Bug root node ID — probes create children under this.
         sifttext_tree_id: Bug tree UUID — force-injected into all tree tool calls.
-        probe_num: Which probe number this is (1-indexed). Used to signal
-            when the agent should shift from investigation to implementation.
         kill_event: Set by operator/TUI to kill the probe mid-work.
         on_event: Async callback for TUI/console events.
     """
@@ -58,15 +55,7 @@ async def run_probe(
         f"- tree_id: `{sifttext_tree_id}`\n"
         f"- root node (parent_id for your probe node): `{parent_id}`\n"
         f"These are auto-injected into tool calls. You do NOT need to provide them.\n"
-        f"\n## You are Probe {probe_num}\n"
     )
-    if probe_num >= 3:
-        work_prompt += (
-            f"There have been {probe_num - 1} probes before you. "
-            f"The territory has been mapped. Read the tree, then WRITE CODE "
-            f"and run `cargo build` to fix the bug. Do not just investigate — "
-            f"implement a fix based on what previous probes discovered.\n"
-        )
     messages: list[dict] = [
         {"role": "system", "content": work_prompt},
         {"role": "user", "content": "Begin."},

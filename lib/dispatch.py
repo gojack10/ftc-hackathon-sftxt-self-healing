@@ -7,7 +7,6 @@ and call signal_done.
 """
 
 import json
-import re
 
 from lib import codebase
 from lib.config import UUID_RE
@@ -17,8 +16,6 @@ from lib.tools import AGENT_TOOLS, CODE_TOOL_NAMES
 _REVOKED_MSG = json.dumps({
     "error": "Code tools revoked. Document findings on tree. Call signal_done."
 })
-
-_PROBE_NAME_RE = re.compile(r"^Probe \d+: ")
 
 
 def _tool_schema(name: str) -> str:
@@ -131,15 +128,6 @@ async def _execute_tree_tool(client: SiftTextClient, name: str, args: dict) -> s
         # Write tools
         case "create_node":
             node_name = args["name"]
-            if not _PROBE_NAME_RE.match(node_name):
-                return json.dumps({
-                    "error": (
-                        f"Node name must start with 'Probe N: ' "
-                        f"(e.g. 'Probe 4: NBT serialization fix'). "
-                        f"Got: '{node_name}'. "
-                        f"Use the next available probe number."
-                    )
-                })
             crystallization = (args.get("crystallization") or "").strip()
             if not crystallization:
                 return json.dumps({
