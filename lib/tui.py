@@ -56,6 +56,8 @@ class PaneHeader(Static):
 class TreePane(Vertical):
     """Top-left: collapsing logo, bug tree outline, stats pinned at bottom."""
 
+    can_focus_children = False
+
     def compose(self) -> ComposeResult:
         yield Static(LOGO, id="logo")
         yield RichLog(id="tree-log", wrap=True, markup=True)
@@ -104,6 +106,8 @@ class TokenBar(Static):
 class OverseerPane(Vertical):
     """Top-right: overseer reasoning (dims) + context package (bright)."""
 
+    can_focus_children = False
+
     def compose(self) -> ComposeResult:
         yield PaneHeader("OVERSEER — WAITING", id="overseer-header")
         yield RichLog(id="overseer-log", wrap=True, markup=True)
@@ -137,22 +141,33 @@ class HarnessApp(App):
     """4-pane TUI for the self-healing agent harness."""
 
     ACCENT_COLOR = "#ffffff"
+    SHOW_FOOTER = False
 
     CSS = """
     Screen {
         background: #000000;
     }
 
+    /* Kill scrollbars globally — panes auto-scroll via RichLog */
     * {
-        scrollbar-color: #ffffff;
-        scrollbar-color-hover: #ffffff;
-        scrollbar-color-active: #ffffff;
-        scrollbar-background: #000000;
-        scrollbar-background-hover: #000000;
-        scrollbar-background-active: #000000;
+        scrollbar-size: 0 0;
     }
 
+    /* Remove focus border from everything by default */
     *:focus {
+        border: solid #ffffff;
+    }
+
+    /* Only ToolPane gets a visible focus-within indicator */
+    ToolPane:focus-within {
+        border: solid #ffffff;
+    }
+
+    /* Non-interactive panes keep their static border, no focus change */
+    TreePane, OverseerPane {
+        border: solid #ffffff;
+    }
+    TreePane:focus-within, OverseerPane:focus-within {
         border: solid #ffffff;
     }
 
@@ -205,10 +220,16 @@ class HarnessApp(App):
         color: #ffffff;
     }
 
+    /* Input: no border box, just cursor */
     #worker-input {
         height: auto;
         background: #000000;
         color: #ffffff;
+        border: none;
+    }
+
+    #worker-input:focus {
+        border: none;
     }
 
     TokenBar {
