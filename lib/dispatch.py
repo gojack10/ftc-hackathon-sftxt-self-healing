@@ -118,7 +118,7 @@ async def _execute_tree_tool(client: SiftTextClient, name: str, args: dict) -> s
                         f"Node name must start with 'Probe N: ' "
                         f"(e.g. 'Probe 4: NBT serialization fix'). "
                         f"Got: '{node_name}'. "
-                        f"Check the briefing for your probe number."
+                        f"Use the next available probe number."
                     )
                 })
             crystallization = (args.get("crystallization") or "").strip()

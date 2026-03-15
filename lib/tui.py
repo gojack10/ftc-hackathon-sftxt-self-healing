@@ -355,6 +355,17 @@ class HarnessApp(App):
         tlog = self.query_one("#tool-log", RichLog)
 
         match event:
+            case "guardrail":
+                wlog.write(Text(
+                    f"── CODE TOOLS REVOKED ({data['prompt_tokens']:,} tokens) ──",
+                    style=f"bold {C_AMBER}",
+                ))
+                self._set_header(
+                    "worker-header",
+                    f"PROBE {self._probe_count} — TREE ONLY",
+                    C_AMBER,
+                )
+
             case "tool_call":
                 name = data["name"]
                 self._set_header("tool-header", f"-> {name}", C_WHITE)

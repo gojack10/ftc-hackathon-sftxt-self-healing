@@ -24,6 +24,8 @@ async def probe_event(event: str, data: dict) -> None:
     """Headless console output for probe events."""
     log_event("probe", event, data)
     match event:
+        case "guardrail":
+            console.print(f"\n[bold yellow]── CODE TOOLS REVOKED ({data['prompt_tokens']:,} tokens) ──[/bold yellow]")
         case "tool_call":
             console.print(f"  [dim]probe → {data['name']}({_short_args(data['args'])})[/dim]")
         case "tool_result":

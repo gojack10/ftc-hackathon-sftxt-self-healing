@@ -148,7 +148,7 @@ class SiftTextClient:
     async def search(self, query: str, tree_id: str) -> str:
         return await self._call_tool("ideation_search", query=query, tree_id=tree_id)
 
-    # --- Write tools (documentation phase) ---
+    # --- Write tools ---
 
     async def create_node(
         self,
