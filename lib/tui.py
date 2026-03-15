@@ -41,14 +41,14 @@ LOGO = """\
 LOGO_COLLAPSED = "SIFTTEXT — SELF-HEALING AGENT"
 
 # Design tokens
-C_BLUE = "#ffffff"
-C_GREEN = "#ffffff"
-C_AMBER = "#ffffff"
-C_RED = "#ffffff"
-C_PURPLE = "#ffffff"
-C_GRAY = "#ffffff"
-C_BODY = "#ffffff"
-C_MUTED = "#ffffff"
+C_BLUE = "#5a8cc7"
+C_GREEN = "#6b9b7a"
+C_AMBER = "#b8853d"
+C_RED = "#b85450"
+C_PURPLE = "#7a5a8b"
+C_GRAY = "#4a4a4a"
+C_BODY = "#d0d0d0"
+C_MUTED = "#8a8a8a"
 C_PRIMARY = "#ffffff"
 
 
@@ -189,7 +189,7 @@ class HarnessApp(App):
     }
 
     #logo {
-        color: #ffffff;
+        color: #5a8cc7;
         height: auto;
         max-height: 11;
     }
