@@ -47,6 +47,11 @@ async def probe_event(event: str, data: dict) -> None:
             console.print(f"\n[bold {color}]TERMINAL: {et}[/bold {color}]")
         case "tokens":
             console.print(f"  [dim]context: {data['prompt_tokens']}p + {data['completion_tokens']}c[/dim]")
+        case "smoketest":
+            console.print(f"\n[bold yellow]{'━' * 50}[/bold yellow]")
+            console.print(f"[bold yellow]  HUMAN TEST REQUESTED[/bold yellow]")
+            console.print(f"[bold yellow]{'━' * 50}[/bold yellow]")
+            console.print(f"  {data.get('message', 'Test required')}")
         case "done":
             nid = data.get("probe_node_id") or "unknown"
             console.print(f"  [dim]Documented as node {nid[:8]}…[/dim]")
@@ -103,21 +108,26 @@ async def harness() -> None:
     sifttext = SiftTextClient(tree_scope=BUG_TREE_ID)
 
     try:
+        probe_num = 0
         while not stop.is_set():
+            probe_num += 1
+            human_q: asyncio.Queue = asyncio.Queue()
             # --- Probe phase ---
-            console.print(f"\n[bold cyan]Launching probe…[/bold cyan]")
+            console.print(f"\n[bold cyan]Launching probe {probe_num}…[/bold cyan]")
             result: ProbeResult = await run_probe(
                 llm=probe_llm,
                 model=probe_model,
                 sifttext=sifttext,
                 parent_id=BUG_ROOT_NODE_ID,
                 sifttext_tree_id=BUG_TREE_ID,
+                probe_num=probe_num,
                 kill_event=stop,
                 on_event=probe_event,
+                human_input_queue=human_q,
             )
 
             # --- Check termination ---
-            log_info("harness", f"probe complete — node={result.probe_node_id}")
+            log_info("harness", f"probe {probe_num} complete — node={result.probe_node_id}")
 
             console.print(f"\n[dim]Probe complete. Cycling…[/dim]\n")
 

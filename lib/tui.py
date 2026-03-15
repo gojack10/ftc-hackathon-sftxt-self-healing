@@ -25,6 +25,12 @@ from lib.sifttext import SiftTextClient
 
 MAX_PROBES = 0  # 0 = unlimited
 
+# Agent-facing tree-write tool names that should trigger a tree refresh
+_TREE_WRITE_TOOLS = frozenset({
+    "create_node", "add_ruled_out", "add_warning",
+    "crystallize_append", "mark_resolved", "mark_discarded",
+})
+
 LOGO = """\
 ╔═══════════════════════════════════════════════╗
 ║                                               ║
@@ -228,7 +234,9 @@ class HarnessApp(App):
         super().__init__()
         self.max_probes = max_probes
         self._kill_event: asyncio.Event | None = None
+        self._human_input_queue: asyncio.Queue | None = None
         self._probe_count = 0
+        self._sifttext: SiftTextClient | None = None
 
     def compose(self) -> ComposeResult:
         with Horizontal(id="main-grid"):
@@ -259,8 +267,10 @@ class HarnessApp(App):
         elif cmd == "/tree":
             self.run_worker(self._cmd_refresh_tree())
         else:
-            # Freeform input (smoke test observations, etc.)
+            # Freeform input — if agent is waiting for human test, feed it
             wlog.write(Text(f"operator: {cmd}", style=C_WHITE))
+            if self._human_input_queue:
+                self._human_input_queue.put_nowait(cmd)
 
     # ── Harness loop ─────────────────────────────────────────────────────
 
@@ -276,6 +286,7 @@ class HarnessApp(App):
         probe_llm = get_client("probe")
         probe_model = get_model("probe")
         sifttext = SiftTextClient(tree_scope=BUG_TREE_ID)
+        self._sifttext = sifttext
         log_info("harness", f"started (tui) tree={BUG_TREE_ID} root={BUG_ROOT_NODE_ID} probe={probe_model}")
 
         try:
@@ -296,6 +307,8 @@ class HarnessApp(App):
                 # ── Probe ─────────────────────────────────────────────
                 kill_event = asyncio.Event()
                 self._kill_event = kill_event
+                human_q: asyncio.Queue = asyncio.Queue()
+                self._human_input_queue = human_q
 
                 self._set_header("worker-header", f"PROBE {probe_num} — WORK", C_WHITE)
                 wlog.clear()
@@ -308,11 +321,14 @@ class HarnessApp(App):
                     sifttext=sifttext,
                     parent_id=BUG_ROOT_NODE_ID,
                     sifttext_tree_id=BUG_TREE_ID,
+                    probe_num=probe_num,
                     kill_event=kill_event,
                     on_event=self._ev_probe,
+                    human_input_queue=human_q,
                 )
 
                 self._kill_event = None
+                self._human_input_queue = None
 
                 # Refresh tree + show receipt
                 log_info("harness", f"probe {probe_num} complete — node={result.probe_node_id}")
@@ -331,6 +347,7 @@ class HarnessApp(App):
             wlog.write(Text(f"Error: {exc}", style=f"bold {C_RED}"))
 
         finally:
+            self._sifttext = None
             await sifttext.close()
 
     # ── Event callbacks ──────────────────────────────────────────────────
@@ -371,6 +388,10 @@ class HarnessApp(App):
                     preview = result[:120].replace("\n", " ")
                     tlog.write(Text(f"  <- {preview}", style=C_WHITE))
 
+                # Refresh tree after SiftText write operations
+                if name in _TREE_WRITE_TOOLS and self._sifttext:
+                    await self._refresh_tree(self._sifttext)
+
             case "reasoning":
                 if data.get("content"):
                     for line in data["content"].split("\n"):
@@ -397,6 +418,24 @@ class HarnessApp(App):
             case "tokens":
                 self.query_one("#worker-tokens", TokenBar).set_tokens(
                     data["total_tokens"]
+                )
+
+            case "smoketest":
+                msg = data.get("message", "Test required")
+                wlog.write(Text("", style=C_WHITE))
+                wlog.write(Text("━" * 50, style=f"bold {C_AMBER}"))
+                wlog.write(Text("  HUMAN TEST REQUESTED", style=f"bold {C_AMBER}"))
+                wlog.write(Text("━" * 50, style=f"bold {C_AMBER}"))
+                wlog.write(Text(msg, style=C_WHITE))
+                wlog.write(Text("", style=C_WHITE))
+                wlog.write(Text(
+                    "Type your test results below and press Enter.",
+                    style=f"dim",
+                ))
+                self._set_header(
+                    "worker-header",
+                    f"PROBE {self._probe_count} — WAITING FOR HUMAN",
+                    C_AMBER,
                 )
 
             case "done":
@@ -441,21 +480,20 @@ class HarnessApp(App):
     async def _refresh_tree(self, sifttext: SiftTextClient) -> None:
         """Reload tree outline from SiftText and update the display."""
         try:
-            outline = await sifttext.get_outline(BUG_TREE_ID)
+            outline = await sifttext.get_outline(BUG_TREE_ID, max_depth=10)
             tlog = self.query_one("#tree-log", RichLog)
             tlog.clear()
 
-            for line in str(outline).split("\n"):
-                color = C_WHITE
+            for line in outline.split("\n"):
                 if "[*]" in line:
                     color = C_GREEN
-                elif "[~]" in line:
-                    color = C_WHITE
+                elif "[!]" in line:
+                    color = C_RED
                 elif "[x]" in line:
                     color = C_RED
-                elif "[/]" in line:
-                    color = C_AMBER
                 elif "[ ]" in line:
+                    color = "dim"
+                else:
                     color = C_WHITE
                 tlog.write(Text(line, style=color))
 

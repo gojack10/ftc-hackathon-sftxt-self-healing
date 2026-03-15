@@ -26,8 +26,10 @@ async def run_probe(
     sifttext: SiftTextClient,
     parent_id: str,
     sifttext_tree_id: str = "",
+    probe_num: int = 1,
     kill_event: asyncio.Event | None = None,
     on_event: Callable[[str, dict], Awaitable[None]] | None = None,
+    human_input_queue: asyncio.Queue | None = None,
 ) -> ProbeResult:
     """Run a single-phase probe with token-based code revocation.
 
@@ -41,6 +43,8 @@ async def run_probe(
         sifttext: Initialized SiftTextClient scoped to the bug tree.
         parent_id: Bug root node ID — probes create children under this.
         sifttext_tree_id: Bug tree UUID — force-injected into all tree tool calls.
+        probe_num: Which probe number this is (1-indexed). Used to signal
+            when the agent should shift from investigation to implementation.
         kill_event: Set by operator/TUI to kill the probe mid-work.
         on_event: Async callback for TUI/console events.
     """
@@ -54,8 +58,19 @@ async def run_probe(
         f"- tree_id: `{sifttext_tree_id}`\n"
         f"- root node (parent_id for your probe node): `{parent_id}`\n"
         f"These are auto-injected into tool calls. You do NOT need to provide them.\n"
+        f"\n## You are Probe {probe_num}\n"
     )
-    messages: list[dict] = [{"role": "system", "content": work_prompt}]
+    if probe_num >= 3:
+        work_prompt += (
+            f"There have been {probe_num - 1} probes before you. "
+            f"The territory has been mapped. Read the tree, then WRITE CODE "
+            f"and run `cargo build` to fix the bug. Do not just investigate — "
+            f"implement a fix based on what previous probes discovered.\n"
+        )
+    messages: list[dict] = [
+        {"role": "system", "content": work_prompt},
+        {"role": "user", "content": "Begin."},
+    ]
 
     code_revoked = False
     probe_node_id = None
@@ -73,6 +88,19 @@ async def run_probe(
                 max_tokens=70_000,
             )
         except BadRequestError as e:
+            # Bug 3 fix: trim context and retry instead of instant death
+            if "context_length" in str(e).lower() and len(messages) > 4:
+                await emit("error", {"message": f"Context overflow, trimming: {e}"})
+                messages = messages[:1] + messages[-4:]
+                messages.append({
+                    "role": "user",
+                    "content": (
+                        "Context was truncated due to length limits. "
+                        "Create a node with your findings using create_node, "
+                        "then call signal_done."
+                    ),
+                })
+                continue
             await emit("error", {"message": f"API rejected request: {e}"})
             break
 
@@ -91,9 +119,13 @@ async def run_probe(
         msg = choice.message
         messages.append(_serialize_message(msg))
 
-        # Token guardrail: revoke code tools at 50k prompt tokens
-        if resp.usage and resp.usage.prompt_tokens > 50_000 and not code_revoked:
+        # Check guardrail BEFORE processing tools so code_revoked is set,
+        # but inject the user message AFTER tool results to keep message
+        # order valid (tool results must follow assistant tool_calls).
+        guardrail_fired_this_turn = False
+        if resp.usage and resp.usage.prompt_tokens > 30_000 and not code_revoked:
             code_revoked = True
+            guardrail_fired_this_turn = True
             await emit("guardrail", {"prompt_tokens": resp.usage.prompt_tokens})
 
         reasoning = getattr(msg, "reasoning_content", None) or ""
@@ -104,22 +136,23 @@ async def run_probe(
             await emit("assistant", {"content": content})
 
         tool_calls = [tc for tc in (msg.tool_calls or []) if tc.function]
+
         if not tool_calls:
-            # Model gave text-only response with no tool calls.
-            # If it hasn't documented yet, nudge it to create a node.
-            if not probe_node_id and nudge_count < 3:
-                nudge_count += 1
-                await emit("nudge", {"attempt": nudge_count})
-                messages.append({
-                    "role": "user",
-                    "content": (
-                        "You responded with text but did not call any tools. "
-                        "Your findings are NOT saved. Call create_node now to "
-                        "document what you found, then call signal_done."
-                    ),
-                })
-                continue
-            break
+            if not code_revoked:
+                break  # Pre-guardrail: text-only means agent is done
+            # Post-guardrail: model responded with text instead of tools — nudge it
+            nudge_count += 1
+            if nudge_count > 3:
+                await emit("error", {"message": "Probe failed to document after 3 nudges"})
+                break
+            messages.append({
+                "role": "user",
+                "content": (
+                    "You must call create_node to document your findings, "
+                    "then call signal_done. Do not respond with text — use tools."
+                ),
+            })
+            continue
 
         done = False
         for tc in tool_calls:
@@ -128,34 +161,65 @@ async def run_probe(
             args = json.loads(repair_json(raw, return_objects=False))
             await emit("tool_call", {"name": name, "args": args})
 
-            try:
-                result = await execute_tool(
-                    name, args, sifttext,
-                    code_revoked=code_revoked,
-                    tree_id=sifttext_tree_id,
-                    parent_id=parent_id,
-                )
-            except Exception as e:
-                result = json.dumps({
-                    "error": (
-                        f"Tool '{name}' crashed: {type(e).__name__}: {e}. "
-                        f"You called it with: {json.dumps(args, default=str)}. "
-                        f"Check your parameter names and values and try again."
+            # request_human_test: block until human responds
+            if name == "request_human_test":
+                msg_text = args.get("message", "Please test and report results.")
+                await emit("smoketest", {"message": msg_text})
+                if human_input_queue:
+                    human_response = await human_input_queue.get()
+                    result = json.dumps({"human_response": human_response})
+                else:
+                    result = json.dumps({
+                        "error": "No human input channel available. "
+                        "Document your findings and call signal_done."
+                    })
+            else:
+                try:
+                    result = await execute_tool(
+                        name, args, sifttext,
+                        code_revoked=code_revoked,
+                        tree_id=sifttext_tree_id,
+                        parent_id=parent_id,
                     )
-                })
+                except Exception as e:
+                    result = json.dumps({
+                        "error": (
+                            f"Tool '{name}' crashed: {type(e).__name__}: {e}. "
+                            f"You called it with: {json.dumps(args, default=str)}. "
+                            f"Check your parameter names and values and try again."
+                        )
+                    })
 
             await emit("tool_result", {"name": name, "args": args, "result": result[:500]})
             messages.append({"role": "tool", "tool_call_id": tc.id, "content": result})
 
-            # Detect signal_done
-            if name == "signal_done" and '"signal": "done"' in result:
-                done = True
+            # Require node creation before accepting signal_done
+            if name == "signal_done":
+                if probe_node_id is None:
+                    messages[-1]["content"] = json.dumps({
+                        "error": "You must call create_node before signal_done. "
+                        "Document your findings first."
+                    })
+                elif '"signal": "done"' in result:
+                    done = True
 
             # Track created nodes
             if name == "create_node" and "error" not in result.lower():
                 nid = _extract_node_id(result)
                 if nid:
                     probe_node_id = nid
+
+        # Inject guardrail message AFTER tool results so message order is valid
+        if guardrail_fired_this_turn:
+            messages.append({
+                "role": "user",
+                "content": (
+                    f"⚠️ TOKEN GUARDRAIL: You are at {resp.usage.prompt_tokens} "
+                    f"prompt tokens. Code tools (bash, create_file, replace_in_file) "
+                    f"are now REVOKED. You MUST: 1) call create_node to document "
+                    f"your findings, 2) call signal_done to exit. Do this NOW."
+                ),
+            })
 
         if done:
             break

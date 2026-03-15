@@ -10,6 +10,7 @@ import json
 import re
 
 from lib import codebase
+from lib.config import UUID_RE
 from lib.sifttext import SiftTextClient
 from lib.tools import AGENT_TOOLS, CODE_TOOL_NAMES
 
@@ -75,14 +76,17 @@ async def execute_tool(
     if name == "signal_done":
         return json.dumps({"signal": "done"})
 
-    # Force-inject tree_id and parent_id so models can't hallucinate UUIDs
+    # Force-inject tree_id so models can't hallucinate it.
+    # parent_id: default to root, but allow agent to nest under existing
+    # nodes if it provides a valid UUID (enables tree hierarchy).
     if tree_id:
         if name in ("get_outline", "search"):
             args["tree_id"] = tree_id
-        if name == "create_node":
-            args["parent_id"] = parent_id or tree_id
-    if parent_id and name == "create_node":
-        args.setdefault("parent_id", parent_id)
+    if name == "create_node":
+        agent_parent = args.get("parent_id", "")
+        if not agent_parent or not UUID_RE.fullmatch(agent_parent):
+            args["parent_id"] = parent_id
+        # else: agent provided a valid UUID — trust it for nesting
 
     # Tree tools route through SiftTextClient
     try:

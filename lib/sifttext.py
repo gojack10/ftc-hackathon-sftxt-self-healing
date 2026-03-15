@@ -135,12 +135,18 @@ class SiftTextClient:
     async def get_outline(
         self, tree_id: str, max_depth: int | None = None, node_id: str | None = None
     ) -> str:
-        kwargs: dict = {"tree_id": tree_id}
+        """Fetch tree outline via REST API (plain text, no MCP overhead)."""
+        base_url = SIFTTEXT_ENDPOINT.rsplit("/", 1)[0]  # strip /mcp
+        params: dict[str, str | int] = {}
         if max_depth is not None:
-            kwargs["max_depth"] = max_depth
+            params["max_depth"] = max_depth
         if node_id:
-            kwargs["node_id"] = node_id
-        return await self._call_tool("ideation_get_outline", **kwargs)
+            params["node_id"] = node_id
+        resp = await self._http.get(
+            f"{base_url}/api/trees/{tree_id}/outline", params=params
+        )
+        resp.raise_for_status()
+        return resp.text
 
     async def get_node(self, node_id: str) -> str:
         return await self._call_tool("ideation_get_node", node_id=node_id)

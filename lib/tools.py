@@ -60,6 +60,7 @@ AGENT_TOOLS = [
                 "properties": {
                     "name": {"type": "string", "description": "Node name, e.g. 'Probe 3: NBT Format Fix'"},
                     "scope": {"type": "string", "description": "What this probe explored"},
+                    "parent_id": {"type": "string", "description": "UUID of parent node. Use root for new topics, or an existing node UUID to nest under a related finding."},
                     "crystallization": {"type": "string", "description": "Detailed findings, code changes, build output"},
                 },
                 "required": ["name", "scope", "crystallization"],
@@ -209,6 +210,29 @@ AGENT_TOOLS = [
         },
     },
     # --- Control ---
+    {
+        "type": "function",
+        "function": {
+            "name": "request_human_test",
+            "description": (
+                "PAUSE and ask the human operator to test something you cannot verify "
+                "yourself (e.g. start a server, check UI behavior, reproduce a bug). "
+                "Your message is displayed to the operator. Execution blocks until they "
+                "respond with their observations. Use this after a successful build when "
+                "the fix needs real-world verification."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "message": {
+                        "type": "string",
+                        "description": "What to test and what to look for. Be specific.",
+                    },
+                },
+                "required": ["message"],
+            },
+        },
+    },
     {
         "type": "function",
         "function": {
