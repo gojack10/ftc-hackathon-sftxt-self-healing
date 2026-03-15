@@ -19,7 +19,7 @@ from lib.config import BUG_ROOT_NODE_ID, BUG_TREE_ID
 from lib.llm import get_client, get_model
 from lib.log import log_event, log_info
 from lib.overseer import run_overseer
-from lib.probe import ProbeResult, run_probe
+from lib.probe import ProbeResult, _build_passed, run_probe
 from lib.sifttext import SiftTextClient
 
 # ── Constants ────────────────────────────────────────────────────────────────
@@ -56,6 +56,7 @@ class PaneHeader(Static):
 class TreePane(Vertical):
     """Top-left: collapsing logo, bug tree outline, stats pinned at bottom."""
 
+    can_focus = False
     can_focus_children = False
 
     def compose(self) -> ComposeResult:
@@ -106,6 +107,7 @@ class TokenBar(Static):
 class OverseerPane(Vertical):
     """Top-right: overseer reasoning (dims) + context package (bright)."""
 
+    can_focus = False
     can_focus_children = False
 
     def compose(self) -> ComposeResult:
@@ -116,6 +118,9 @@ class OverseerPane(Vertical):
 
 class ToolPane(Vertical):
     """Bottom-left: tool call cards, build fail/pass cards."""
+
+    can_focus = False
+    can_focus_children = False
 
     def compose(self) -> ComposeResult:
         yield PaneHeader("TOOLS", id="tool-header")
@@ -197,14 +202,19 @@ class HarnessApp(App):
         width: 100%;
     }
 
+    Static {
+        background: #000000;
+    }
+
     #logo {
         color: #ffffff;
         height: auto;
         max-height: 11;
     }
 
-    #tree-log {
+    RichLog {
         height: 1fr;
+        background: #000000;
         color: #ffffff;
     }
 
@@ -213,11 +223,6 @@ class HarnessApp(App):
         background: #000000;
         color: #ffffff;
         padding: 0 1;
-    }
-
-    #overseer-log, #tool-log, #worker-log {
-        height: 1fr;
-        color: #ffffff;
     }
 
     /* Input: no border box, just cursor */
@@ -458,11 +463,7 @@ class HarnessApp(App):
                 result = data["result"]
                 is_build = name == "bash" and "cargo build" in data.get("args", {}).get("command", "")
                 if is_build:
-                    passed = not any(
-                        err in result.lower()
-                        for err in ("error[", "could not compile")
-                    )
-                    self._write_build_card(name, result, passed)
+                    self._write_build_card(name, result, _build_passed(result))
                 else:
                     preview = result[:120].replace("\n", " ")
                     tlog.write(Text(f"  <- {preview}", style=C_WHITE))
