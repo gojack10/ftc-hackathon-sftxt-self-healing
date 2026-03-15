@@ -82,6 +82,7 @@ async def run_probe(
             model=model,
             messages=messages,
             tools=CODEBASE_TOOLS,
+            max_tokens=70_000,
         )
         if resp.usage:
             total_tokens += resp.usage.total_tokens
@@ -94,6 +95,14 @@ async def run_probe(
         choice = resp.choices[0]
         msg = choice.message
         messages.append(_serialize_message(msg))
+
+        # Enforce 50K hard cap from spec
+        if resp.usage and resp.usage.total_tokens > 50_000:
+            terminal = TerminalEvent(
+                "budget_exceeded",
+                f"Token budget: {resp.usage.total_tokens}/50000. Forcing documentation.",
+            )
+            break
 
         if msg.content:
             await emit("assistant", {"phase": "work", "content": msg.content})
@@ -148,6 +157,7 @@ async def run_probe(
             model=model,
             messages=messages,
             tools=DOCUMENTATION_TOOLS,
+            max_tokens=70_000,
         )
         if resp.usage:
             total_tokens += resp.usage.total_tokens

@@ -45,6 +45,7 @@ async def run_overseer(
             model=model,
             messages=messages,
             tools=OVERSEER_TOOLS,
+            max_tokens=70_000,
         )
         if resp.usage:
             total_tokens += resp.usage.total_tokens
@@ -90,7 +91,7 @@ async def run_overseer(
             "content": "You've used all available tool calls. Write your briefing now with the information you have.",
         }
     )
-    resp = await llm.chat.completions.create(model=model, messages=messages)
+    resp = await llm.chat.completions.create(model=model, messages=messages, max_tokens=70_000)
     if resp.usage:
         total_tokens += resp.usage.total_tokens
         await emit("tokens", {
