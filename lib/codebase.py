@@ -13,9 +13,9 @@ MAX_RESULT_CHARS = 10_000
 # Commands the probe is allowed to run.
 ALLOWED_COMMANDS = frozenset({
     "cat", "head", "tail",              # file reading
-    "grep", "egrep", "fgrep", "rg",     # searching
+    "grep",                               # searching
     "find",                              # file discovery
-    "ls", "tree",                        # directory listing
+    "ls",                                # directory listing
     "wc",                                # counting
     "sed", "awk",                        # text processing (read-only)
     "sort", "uniq", "cut", "tr",         # text processing
@@ -75,7 +75,7 @@ def _resolve(path: str) -> Path:
     return resolved
 
 
-async def _run(cmd: str, cwd: str | None = None, timeout: int = 120) -> str:
+async def _run(cmd: str, cwd: str | None = None, timeout: int = 30) -> str:
     """Run a shell command and return combined stdout+stderr."""
     proc = await asyncio.create_subprocess_shell(
         cmd,
@@ -87,7 +87,11 @@ async def _run(cmd: str, cwd: str | None = None, timeout: int = 120) -> str:
         stdout, _ = await asyncio.wait_for(proc.communicate(), timeout=timeout)
     except asyncio.TimeoutError:
         proc.kill()
-        return f"Command timed out after {timeout}s: {cmd}"
+        return (
+            f"Command timed out after {timeout}s: {cmd}\n"
+            f"Hint: scope searches to a specific directory instead of the whole repo. "
+            f"E.g. grep -rn \"pattern\" pumpkin/src or pumpkin-world/src"
+        )
     return stdout.decode(errors="replace")
 
 
@@ -200,7 +204,8 @@ async def run_bash(command: str) -> str:
     error = _validate_command(command)
     if error:
         return error
-    result = await _run(command)
+    timeout = 120 if command.strip().startswith("cargo") else 5
+    result = await _run(command, timeout=timeout)
     return _truncate(result)
 
 

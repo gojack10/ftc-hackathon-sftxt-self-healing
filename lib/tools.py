@@ -14,7 +14,7 @@ DOCUMENTATION_TOOLS = [
                     "parent_id": {"type": "string", "description": "Parent node UUID (bug root or your probe node)"},
                     "crystallization": {"type": "string", "description": "Detailed findings, code changes, build output"},
                 },
-                "required": ["name", "scope", "parent_id"],
+                "required": ["name", "scope", "parent_id", "crystallization"],
             },
         },
     },
@@ -147,7 +147,7 @@ CODEBASE_TOOLS = [
             "description": (
                 "Run a bash command in the Pumpkin codebase root directory. "
                 "Output is truncated at 10K chars. "
-                "Allowed: cat, head, tail, grep, rg, find, ls, tree, wc, sed, awk, sort, uniq, cut, tr, "
+                "Allowed: cat, head, tail, grep, find, ls, wc, sed, awk, sort, uniq, cut, tr, "
                 "file, stat, echo, pwd, cargo, git, kill, lsof, diff, timeout. "
                 "Pipes (|), chaining (&&, ;) supported. "
                 "No file writes through bash — use create_file / replace_in_file instead. "
@@ -155,7 +155,7 @@ CODEBASE_TOOLS = [
                 "Examples: "
                 "'cargo build', "
                 "'git add -A && git commit -m \"fix: shulker box\"', "
-                "'rg \"ShulkerBox\" pumpkin/src --type rust -m 20', "
+                "'grep -rn \"ShulkerBox\" pumpkin/src --include=\"*.rs\" | head -20', "
                 "'sed -n \"100,150p\" pumpkin/src/block/mod.rs'"
             ),
             "parameters": {
