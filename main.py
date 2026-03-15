@@ -111,6 +111,7 @@ async def harness() -> None:
                 model=probe_model,
                 sifttext=sifttext,
                 parent_id=BUG_ROOT_NODE_ID,
+                sifttext_tree_id=BUG_TREE_ID,
                 kill_event=stop,
                 on_event=probe_event,
             )

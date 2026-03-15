@@ -61,9 +61,6 @@ class TreePane(Vertical):
     def compose(self) -> ComposeResult:
         yield Static(LOGO, id="logo")
         yield RichLog(id="tree-log", wrap=True, markup=True)
-        yield Static(
-            "0 probes — 0 ruled_out — 0 warn — 0 *", id="tree-stats"
-        )
 
 
 class TokenBar(Static):
@@ -205,13 +202,6 @@ class HarnessApp(App):
         color: #ffffff;
     }
 
-    #tree-stats {
-        height: 1;
-        background: #000000;
-        color: #ffffff;
-        padding: 0 1;
-    }
-
     /* Input: no border box, just cursor */
     #worker-input {
         height: auto;
@@ -239,11 +229,6 @@ class HarnessApp(App):
         self.max_probes = max_probes
         self._kill_event: asyncio.Event | None = None
         self._probe_count = 0
-        self._ruled_out_count = 0
-        self._warning_count = 0
-        self._resolved_count = 0
-        self._total_prompt_tokens = 0
-        self._total_completion_tokens = 0
 
     def compose(self) -> ComposeResult:
         with Horizontal(id="main-grid"):
@@ -322,6 +307,7 @@ class HarnessApp(App):
                     model=probe_model,
                     sifttext=sifttext,
                     parent_id=BUG_ROOT_NODE_ID,
+                    sifttext_tree_id=BUG_TREE_ID,
                     kill_event=kill_event,
                     on_event=self._ev_probe,
                 )
@@ -372,16 +358,6 @@ class HarnessApp(App):
                 tlog.write(
                     Text(f"-> {name}({_short_args(data['args'])})", style=C_WHITE)
                 )
-                # Increment stats from documentation tool calls
-                if name == "add_ruled_out":
-                    self._ruled_out_count += 1
-                    self._update_stats()
-                elif name == "add_warning":
-                    self._warning_count += 1
-                    self._update_stats()
-                elif name == "mark_resolved":
-                    self._resolved_count += 1
-                    self._update_stats()
 
             case "tool_result":
                 name = data["name"]
@@ -422,9 +398,6 @@ class HarnessApp(App):
                 self.query_one("#worker-tokens", TokenBar).set_tokens(
                     data["total_tokens"]
                 )
-                self._total_prompt_tokens += data["prompt_tokens"]
-                self._total_completion_tokens += data["completion_tokens"]
-                self._update_stats()
 
             case "done":
                 nid = data.get("probe_node_id") or "unknown"
@@ -486,7 +459,6 @@ class HarnessApp(App):
                     color = C_WHITE
                 tlog.write(Text(line, style=color))
 
-            self._update_stats()
         except Exception:
             pass  # tree refresh is best-effort
 
@@ -497,16 +469,6 @@ class HarnessApp(App):
             await self._refresh_tree(sifttext)
         finally:
             await sifttext.close()
-
-    def _update_stats(self) -> None:
-        total_io = self._total_prompt_tokens + self._total_completion_tokens
-        self.query_one("#tree-stats", Static).update(
-            f"{self._probe_count} probes — "
-            f"{self._ruled_out_count} ruled_out — "
-            f"{self._warning_count} warn — "
-            f"{self._resolved_count} * — "
-            f"{total_io:,}tok ({self._total_prompt_tokens:,}in {self._total_completion_tokens:,}out)"
-        )
 
 
 # ── Utilities ────────────────────────────────────────────────────────────────
