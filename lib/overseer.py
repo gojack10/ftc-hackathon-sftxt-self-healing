@@ -32,7 +32,10 @@ async def run_overseer(
                     ("thinking", {content}), ("briefing", {content})
     """
     system_prompt = load_prompt("overseer")
-    messages: list[dict] = [{"role": "system", "content": system_prompt}]
+    messages: list[dict] = [
+        {"role": "system", "content": system_prompt},
+        {"role": "user", "content": "Analyze the bug tree and produce a briefing for the next probe."},
+    ]
 
     async def emit(event: str, data: dict) -> None:
         if on_event:
@@ -58,14 +61,17 @@ async def run_overseer(
         # Append assistant message to history
         messages.append(_serialize_message(msg))
 
-        if not msg.tool_calls:
+        # Some reasoning models (Qwen3.5) put output in reasoning_content
+        content = msg.content or getattr(msg, "reasoning_content", None) or ""
+
+        tool_calls = [tc for tc in (msg.tool_calls or []) if tc.function]
+        if not tool_calls:
             # Final message = the briefing
-            briefing = msg.content or ""
-            await emit("briefing", {"content": briefing})
-            return briefing
+            await emit("briefing", {"content": content})
+            return content
 
         # Execute each tool call
-        for tc in msg.tool_calls:
+        for tc in tool_calls:
             name = tc.function.name
             args = json.loads(tc.function.arguments) if tc.function.arguments else {}
             await emit("tool_call", {"name": name, "args": args})

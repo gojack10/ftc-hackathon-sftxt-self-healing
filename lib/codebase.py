@@ -48,12 +48,82 @@ BLOCKED_PATTERNS = re.compile(
 )
 
 
+def _shell_split_segments(cmd: str) -> list[str]:
+    """Split a command on unquoted shell operators (| ; && ||).
+
+    Unlike re.split, this respects single and double quotes so that
+    grep patterns like "foo\\|bar" are not broken apart.
+    """
+    segments: list[str] = []
+    current: list[str] = []
+    in_single = False
+    in_double = False
+    i = 0
+    while i < len(cmd):
+        c = cmd[i]
+        if c == '\\' and not in_single and i + 1 < len(cmd):
+            current.append(c)
+            current.append(cmd[i + 1])
+            i += 2
+            continue
+        if c == "'" and not in_double:
+            in_single = not in_single
+            current.append(c)
+        elif c == '"' and not in_single:
+            in_double = not in_double
+            current.append(c)
+        elif not in_single and not in_double:
+            if c == '|' and i + 1 < len(cmd) and cmd[i + 1] == '|':
+                segments.append(''.join(current))
+                current = []
+                i += 2
+                continue
+            elif c == '|':
+                segments.append(''.join(current))
+                current = []
+            elif c == ';':
+                segments.append(''.join(current))
+                current = []
+            elif c == '&' and i + 1 < len(cmd) and cmd[i + 1] == '&':
+                segments.append(''.join(current))
+                current = []
+                i += 2
+                continue
+            else:
+                current.append(c)
+        else:
+            current.append(c)
+        i += 1
+    segments.append(''.join(current))
+    return segments
+
+
 def _validate_command(cmd: str) -> str | None:
     """Validate a bash command. Returns error string if rejected, None if OK."""
-    if BLOCKED_PATTERNS.search(cmd):
-        return "Blocked: command contains a disallowed operation."
+    # Catch any cargo build invocation that isn't plain "cargo build" or "cargo build -p <crate>"
+    cargo_match = re.match(r"^\s*cargo\s+build\b(.*)", cmd)
+    if cargo_match:
+        rest = cargo_match.group(1).strip()
+        # Allow bare "cargo build" or "cargo build -p <crate>"
+        if rest and not re.match(r"^-p\s+\S+$", rest):
+            return (
+                f"BLOCKED: 'cargo build {rest}' is not allowed. "
+                "You can ONLY run 'cargo build' or 'cargo build -p <crate>'. "
+                "No other flags or arguments are permitted."
+            )
+    blocked = BLOCKED_PATTERNS.search(cmd)
+    if blocked:
+        matched = blocked.group(0).strip()
+        return (
+            f"BLOCKED: '{matched}' is not allowed in commands. "
+            f"Your full command was: {cmd}\n"
+            "Hint: file mutations must use create_file/replace_in_file tools, not shell redirects. "
+            "Use simple grep/sed/cat/cargo commands without shell tricks."
+        )
 
-    segments = re.split(r'\||\;|&&|\|\|', cmd)
+    # Split on shell operators OUTSIDE quotes using shlex in posix mode
+    # to find pipe/chain boundaries, then validate each segment's binary.
+    segments = _shell_split_segments(cmd)
     for segment in segments:
         segment = segment.strip()
         if not segment:
@@ -61,7 +131,20 @@ def _validate_command(cmd: str) -> str | None:
         try:
             tokens = shlex.split(segment)
         except ValueError:
-            return "Blocked: could not parse command."
+            return (
+                f"BLOCKED: could not parse command segment: {segment}\n"
+                f"Your full command was: {cmd}\n"
+                "Hint: avoid complex quoting or escaping. Use simple single-purpose commands."
+            )
+        if not tokens:
+            continue
+        binary = os.path.basename(tokens[0])
+        if binary not in ALLOWED_COMMANDS:
+            return (
+                f"BLOCKED: '{binary}' is not an allowed command. "
+                f"Allowed commands: {', '.join(sorted(ALLOWED_COMMANDS))}\n"
+                f"Your full command was: {cmd}"
+            )
         if not tokens:
             continue
         binary = os.path.basename(tokens[0])

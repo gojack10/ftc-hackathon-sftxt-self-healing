@@ -109,10 +109,13 @@ async def run_probe(
             )
             break
 
-        if msg.content:
-            await emit("assistant", {"phase": "work", "content": msg.content})
+        # Some reasoning models put output in reasoning_content
+        content = msg.content or getattr(msg, "reasoning_content", None) or ""
+        if content:
+            await emit("assistant", {"phase": "work", "content": content})
 
-        if not msg.tool_calls:
+        tool_calls = [tc for tc in (msg.tool_calls or []) if tc.function]
+        if not tool_calls:
             # Agent stopped on its own — use last known build state
             if last_build_output:
                 terminal = TerminalEvent(
@@ -123,7 +126,7 @@ async def run_probe(
                 terminal = TerminalEvent("build_pass", "Agent completed without building.")
             break
 
-        for tc in msg.tool_calls:
+        for tc in tool_calls:
             name = tc.function.name
             raw = tc.function.arguments or "{}"
             args = json.loads(repair_json(raw, return_objects=False))
@@ -176,13 +179,15 @@ async def run_probe(
         msg = choice.message
         messages.append(_serialize_message(msg))
 
-        if msg.content:
-            await emit("assistant", {"phase": "document", "content": msg.content})
+        doc_content = msg.content or getattr(msg, "reasoning_content", None) or ""
+        if doc_content:
+            await emit("assistant", {"phase": "document", "content": doc_content})
 
-        if not msg.tool_calls:
+        doc_tool_calls = [tc for tc in (msg.tool_calls or []) if tc.function]
+        if not doc_tool_calls:
             break
 
-        for tc in msg.tool_calls:
+        for tc in doc_tool_calls:
             name = tc.function.name
             raw = tc.function.arguments or "{}"
             args = json.loads(repair_json(raw, return_objects=False))

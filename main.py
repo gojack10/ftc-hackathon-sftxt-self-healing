@@ -101,11 +101,11 @@ async def harness() -> None:
         except OSError:
             pass
 
-    # SIGTERM → cancel the running loop gracefully
+    # SIGTERM → graceful stop, SIGINT (Ctrl+C) → instant kill
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
     loop.add_signal_handler(signal.SIGTERM, stop.set)
-    loop.add_signal_handler(signal.SIGINT, stop.set)
+    loop.add_signal_handler(signal.SIGINT, _kill_group)
 
     overseer_model = get_model("overseer")
     probe_model = get_model("probe")
