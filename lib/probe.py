@@ -25,6 +25,7 @@ async def run_probe(
     model: str,
     sifttext: SiftTextClient,
     parent_id: str,
+    sifttext_tree_id: str = "",
     kill_event: asyncio.Event | None = None,
     on_event: Callable[[str, dict], Awaitable[None]] | None = None,
 ) -> ProbeResult:
@@ -39,6 +40,7 @@ async def run_probe(
         model: Model identifier.
         sifttext: Initialized SiftTextClient scoped to the bug tree.
         parent_id: Bug root node ID — probes create children under this.
+        sifttext_tree_id: Bug tree UUID — force-injected into all tree tool calls.
         kill_event: Set by operator/TUI to kill the probe mid-work.
         on_event: Async callback for TUI/console events.
     """
@@ -46,11 +48,18 @@ async def run_probe(
         if on_event:
             await on_event(event, data)
 
-    work_prompt = load_prompt("probe_work").replace("{context}", "")
+    work_prompt = load_prompt("probe_work")
+    work_prompt += (
+        f"\n\n## Tree Context\n"
+        f"- tree_id: `{sifttext_tree_id}`\n"
+        f"- root node (parent_id for your probe node): `{parent_id}`\n"
+        f"These are auto-injected into tool calls. You do NOT need to provide them.\n"
+    )
     messages: list[dict] = [{"role": "system", "content": work_prompt}]
 
     code_revoked = False
     probe_node_id = None
+    nudge_count = 0
 
     while True:
         if kill_event and kill_event.is_set():
@@ -96,6 +105,20 @@ async def run_probe(
 
         tool_calls = [tc for tc in (msg.tool_calls or []) if tc.function]
         if not tool_calls:
+            # Model gave text-only response with no tool calls.
+            # If it hasn't documented yet, nudge it to create a node.
+            if not probe_node_id and nudge_count < 3:
+                nudge_count += 1
+                await emit("nudge", {"attempt": nudge_count})
+                messages.append({
+                    "role": "user",
+                    "content": (
+                        "You responded with text but did not call any tools. "
+                        "Your findings are NOT saved. Call create_node now to "
+                        "document what you found, then call signal_done."
+                    ),
+                })
+                continue
             break
 
         done = False
@@ -106,7 +129,12 @@ async def run_probe(
             await emit("tool_call", {"name": name, "args": args})
 
             try:
-                result = await execute_tool(name, args, sifttext, code_revoked=code_revoked)
+                result = await execute_tool(
+                    name, args, sifttext,
+                    code_revoked=code_revoked,
+                    tree_id=sifttext_tree_id,
+                    parent_id=parent_id,
+                )
             except Exception as e:
                 result = json.dumps({
                     "error": (
