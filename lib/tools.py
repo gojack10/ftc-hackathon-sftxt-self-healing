@@ -141,6 +141,37 @@ AGENT_TOOLS = [
             },
         },
     },
+    {
+        "type": "function",
+        "function": {
+            "name": "link_by_name",
+            "description": (
+                "Create a cross-reference between two nodes. Use to connect "
+                "constraints to the approaches they affect, or relate findings "
+                "across different probes. Links build the constraint web — "
+                "hierarchy alone isn't enough."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "source_node_id": {
+                        "type": "string",
+                        "description": "UUID of the node to link FROM",
+                    },
+                    "target_name": {
+                        "type": "string",
+                        "description": "Exact name of the node to link TO",
+                    },
+                    "section": {
+                        "type": "string",
+                        "description": "Where to place link: 'see_also' (default) or 'crystallization'",
+                        "enum": ["see_also", "crystallization"],
+                    },
+                },
+                "required": ["source_node_id", "target_name"],
+            },
+        },
+    },
     # --- Code tools ---
     {
         "type": "function",

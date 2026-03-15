@@ -17,6 +17,7 @@ WRITE_TOOLS = {
     "ideation_add_warning",
     "ideation_crystallize_append",
     "ideation_set_vitals",
+    "ideation_link_by_name",
 }
 
 
@@ -194,6 +195,16 @@ class SiftTextClient:
     async def discard(self, node_id: str, discard_reason: str) -> str:
         return await self._call_tool(
             "ideation_discard", node_id=node_id, reason=discard_reason
+        )
+
+    async def link_by_name(
+        self, source_node_id: str, target_name: str, section: str = "see_also"
+    ) -> str:
+        return await self._call_tool(
+            "ideation_link_by_name",
+            source_node_id=source_node_id,
+            target_name=target_name,
+            section=section,
         )
 
     async def close(self) -> None:

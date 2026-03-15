@@ -161,6 +161,12 @@ async def _execute_tree_tool(client: SiftTextClient, name: str, args: dict) -> s
             return await client.discard(
                 node_id=args["node_id"], discard_reason=args["discard_reason"]
             )
+        case "link_by_name":
+            return await client.link_by_name(
+                source_node_id=args["source_node_id"],
+                target_name=args["target_name"],
+                section=args.get("section", "see_also"),
+            )
         case _:
             available = [t["function"]["name"] for t in AGENT_TOOLS]
             return json.dumps({

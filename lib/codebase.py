@@ -295,7 +295,7 @@ async def run_bash(command: str) -> str:
     error = _validate_command(command)
     if error:
         return error
-    timeout = 180 if command.strip().startswith("cargo") else 5
+    timeout = 300 if command.strip().startswith("cargo") else 5
     result = await _run(command, timeout=timeout)
     return _truncate(result)
 
