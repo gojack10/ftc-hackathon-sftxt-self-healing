@@ -187,7 +187,7 @@ class SiftTextClient:
 
     async def discard(self, node_id: str, discard_reason: str) -> str:
         return await self._call_tool(
-            "ideation_discard", node_id=node_id, discard_reason=discard_reason
+            "ideation_discard", node_id=node_id, reason=discard_reason
         )
 
     async def close(self) -> None:

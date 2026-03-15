@@ -9,6 +9,35 @@ import re
 
 from lib import codebase
 from lib.sifttext import SiftTextClient
+from lib.tools import CODEBASE_TOOLS, DOCUMENTATION_TOOLS, OVERSEER_TOOLS
+
+
+def _tool_schema(name: str, tool_list: list[dict]) -> str:
+    """Return a human-readable parameter spec for a tool."""
+    for t in tool_list:
+        fn = t.get("function", {})
+        if fn.get("name") == name:
+            props = fn.get("parameters", {}).get("properties", {})
+            required = set(fn.get("parameters", {}).get("required", []))
+            parts = []
+            for pname, pdef in props.items():
+                req = " (REQUIRED)" if pname in required else " (optional)"
+                parts.append(f"  - {pname}: {pdef.get('description', pdef.get('type', '?'))}{req}")
+            return "\n".join(parts) if parts else "  (no parameters)"
+    return "  (schema not found)"
+
+
+def _tool_error(name: str, args: dict, error: Exception, tool_list: list[dict]) -> str:
+    """Build a loud, descriptive error message the model can act on."""
+    schema = _tool_schema(name, tool_list)
+    return json.dumps({
+        "error": (
+            f"Tool '{name}' failed: {type(error).__name__}: {error}\n"
+            f"You called it with: {json.dumps(args, default=str)}\n"
+            f"Expected parameters:\n{schema}\n"
+            f"Fix: call '{name}' again with the correct parameter names and types."
+        )
+    })
 
 _PROBE_NAME_RE = re.compile(r"^Probe \d+: ")
 
@@ -17,6 +46,15 @@ async def execute_documentation_tool(
     client: SiftTextClient, name: str, args: dict
 ) -> str:
     """Dispatch documentation-phase tool calls to SiftTextClient write methods."""
+    try:
+        return await _execute_documentation_tool_inner(client, name, args)
+    except (KeyError, TypeError) as e:
+        return _tool_error(name, args, e, DOCUMENTATION_TOOLS)
+
+
+async def _execute_documentation_tool_inner(
+    client: SiftTextClient, name: str, args: dict
+) -> str:
     match name:
         case "create_node":
             node_name = args["name"]
@@ -63,7 +101,15 @@ async def execute_documentation_tool(
                 node_id=args["node_id"], discard_reason=args["discard_reason"]
             )
         case _:
-            return json.dumps({"error": f"Unknown documentation tool: {name}"})
+            available = [t["function"]["name"] for t in DOCUMENTATION_TOOLS]
+            return json.dumps({
+                "error": (
+                    f"Unknown documentation tool: '{name}'. "
+                    f"Available tools in this phase: {', '.join(available)}. "
+                    f"If you need bash/create_file/replace_in_file, those are only "
+                    f"available during the WORK phase (which has ended)."
+                )
+            })
 
 
 async def execute_overseer_tool(
@@ -73,6 +119,15 @@ async def execute_overseer_tool(
 
     tree_id is injected by the harness — the overseer prompt doesn't know it.
     """
+    try:
+        return await _execute_overseer_tool_inner(client, tree_id, name, args)
+    except (KeyError, TypeError) as e:
+        return _tool_error(name, args, e, OVERSEER_TOOLS)
+
+
+async def _execute_overseer_tool_inner(
+    client: SiftTextClient, tree_id: str, name: str, args: dict
+) -> str:
     match name:
         case "get_outline":
             return await client.get_outline(
@@ -83,11 +138,24 @@ async def execute_overseer_tool(
         case "search_tree":
             return await client.search(query=args["query"], tree_id=tree_id)
         case _:
-            return json.dumps({"error": f"Unknown overseer tool: {name}"})
+            available = [t["function"]["name"] for t in OVERSEER_TOOLS]
+            return json.dumps({
+                "error": (
+                    f"Unknown overseer tool: '{name}'. "
+                    f"Available tools: {', '.join(available)}."
+                )
+            })
 
 
 async def execute_codebase_tool(name: str, args: dict) -> str:
     """Dispatch probe work-phase tool calls to codebase functions."""
+    try:
+        return await _execute_codebase_tool_inner(name, args)
+    except (KeyError, TypeError) as e:
+        return _tool_error(name, args, e, CODEBASE_TOOLS)
+
+
+async def _execute_codebase_tool_inner(name: str, args: dict) -> str:
     match name:
         case "bash":
             return await codebase.run_bash(command=args["command"])
@@ -102,6 +170,10 @@ async def execute_codebase_tool(name: str, args: dict) -> str:
                 new_string=args["new_string"],
             )
         case _:
-            return json.dumps(
-                {"error": f"Unknown tool: {name}. Available: bash, create_file, replace_in_file"}
-            )
+            available = [t["function"]["name"] for t in CODEBASE_TOOLS]
+            return json.dumps({
+                "error": (
+                    f"Unknown tool: '{name}'. "
+                    f"Available tools in work phase: {', '.join(available)}."
+                )
+            })

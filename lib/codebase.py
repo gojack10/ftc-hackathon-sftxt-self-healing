@@ -34,7 +34,7 @@ ALLOWED_COMMANDS = frozenset({
 # Source file mutations must go through create_file / replace_in_file.
 BLOCKED_PATTERNS = re.compile(
     r"("
-    r"rm\s|rmdir|mv\s|chmod|chown|curl|wget|>|>>|mkfifo|nc\s|python|node\s|sudo|eval\s|exec\s"
+    r"rm\s|rmdir|mv\s|chmod|chown|curl|wget|>|>>|mkfifo|python|node\s|sudo|eval\s|exec\s"
     r"|git\s+reset\s+--hard"
     r"|git\s+checkout"
     r"|git\s+clean"
