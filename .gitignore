@@ -17,3 +17,6 @@ prompts/
 
 # SiftText
 .sifttext/
+
+# Runtime logs
+logs/

@@ -1,7 +1,10 @@
 """Harness main loop — overseer → probe → document → repeat."""
 
 import asyncio
+import os
+import signal
 import sys
+from pathlib import Path
 
 from rich.console import Console
 from rich.panel import Panel
@@ -13,6 +16,8 @@ from lib.log import log_event, log_info
 from lib.overseer import run_overseer
 from lib.probe import ProbeResult, run_probe
 from lib.sifttext import SiftTextClient
+
+PIDFILE = Path(__file__).parent / "logs" / "harness.pid"
 
 console = Console()
 
@@ -86,19 +91,29 @@ async def harness() -> None:
         console.print("[red]Set BUG_TREE_ID and BUG_ROOT_NODE_ID in .env[/red]")
         sys.exit(1)
 
+    # Write pidfile so external agents can send SIGTERM to stop gracefully
+    PIDFILE.parent.mkdir(exist_ok=True)
+    PIDFILE.write_text(str(os.getpid()))
+
+    # SIGTERM → cancel the running loop gracefully
+    stop = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    loop.add_signal_handler(signal.SIGTERM, stop.set)
+    loop.add_signal_handler(signal.SIGINT, stop.set)
+
     console.print(Panel(
         f"Tree: {BUG_TREE_ID}\nRoot: {BUG_ROOT_NODE_ID}\nModel: {MODEL}",
         title="[bold]FtC Agent Harness[/bold]",
         border_style="bright_white",
     ))
-    log_info("harness", f"started tree={BUG_TREE_ID} root={BUG_ROOT_NODE_ID} model={MODEL}")
+    log_info("harness", f"started pid={os.getpid()} tree={BUG_TREE_ID} root={BUG_ROOT_NODE_ID} model={MODEL}")
 
     llm = get_chutes_client()
     sifttext = SiftTextClient(tree_scope=BUG_TREE_ID)
 
     try:
         probe_num = 0
-        while True:
+        while not stop.is_set():
             probe_num += 1
             console.rule(f"[bold purple]Probe {probe_num}[/bold purple]")
             log_info("harness", f"=== Probe {probe_num} ===")
@@ -120,7 +135,6 @@ async def harness() -> None:
 
             # --- Probe phase ---
             console.print(f"\n[bold cyan]Launching probe {probe_num}…[/bold cyan]")
-            kill_event = asyncio.Event()
             result: ProbeResult = await run_probe(
                 llm=llm,
                 model=MODEL,
@@ -128,7 +142,7 @@ async def harness() -> None:
                 context=briefing,
                 parent_id=BUG_ROOT_NODE_ID,
                 probe_number=probe_num,
-                kill_event=kill_event,
+                kill_event=stop,
                 on_event=probe_event,
             )
 
@@ -144,8 +158,13 @@ async def harness() -> None:
 
             console.print(f"\n[dim]Probe {probe_num} complete. Cycling to overseer…[/dim]\n")
 
+        if stop.is_set():
+            log_info("harness", "stopped by signal")
+            console.print("\n[bold yellow]Harness stopped by signal.[/bold yellow]")
+
     finally:
         await sifttext.close()
+        PIDFILE.unlink(missing_ok=True)
 
 
 def main() -> None:
