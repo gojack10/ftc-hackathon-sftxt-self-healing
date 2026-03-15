@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from json_repair import repair_json
 from dataclasses import dataclass, field
 from collections.abc import Callable, Awaitable
 
@@ -35,7 +36,6 @@ async def run_probe(
     sifttext: SiftTextClient,
     context: str,
     parent_id: str,
-    probe_number: int,
     kill_event: asyncio.Event | None = None,
     on_event: Callable[[str, dict], Awaitable[None]] | None = None,
 ) -> ProbeResult:
@@ -125,7 +125,8 @@ async def run_probe(
 
         for tc in msg.tool_calls:
             name = tc.function.name
-            args = json.loads(tc.function.arguments) if tc.function.arguments else {}
+            raw = tc.function.arguments or "{}"
+            args = json.loads(repair_json(raw, return_objects=False))
             await emit("tool_call", {"phase": "work", "name": name, "args": args})
 
             try:
@@ -152,7 +153,6 @@ async def run_probe(
         .replace("{terminal_event_type}", terminal.event_type)
         .replace("{build_output_or_smoke_test_result}", terminal.output[:2000])
         .replace("{parent_id}", parent_id)
-        .replace("{n}", str(probe_number))
     )
     messages.append({"role": "user", "content": doc_prompt})
 
@@ -184,7 +184,8 @@ async def run_probe(
 
         for tc in msg.tool_calls:
             name = tc.function.name
-            args = json.loads(tc.function.arguments) if tc.function.arguments else {}
+            raw = tc.function.arguments or "{}"
+            args = json.loads(repair_json(raw, return_objects=False))
             await emit("tool_call", {"phase": "document", "name": name, "args": args})
 
             try:
@@ -238,9 +239,20 @@ def _serialize_message(msg) -> dict:
                 "type": "function",
                 "function": {
                     "name": tc.function.name,
-                    "arguments": tc.function.arguments,
+                    "arguments": _safe_arguments(tc.function.arguments),
                 },
             }
             for tc in msg.tool_calls
         ]
     return out
+
+
+def _safe_arguments(raw: str | None) -> str:
+    """Return valid JSON arguments, repairing malformed output from the model."""
+    if not raw:
+        return "{}"
+    try:
+        json.loads(raw)
+        return raw
+    except json.JSONDecodeError:
+        return repair_json(raw, return_objects=False)
