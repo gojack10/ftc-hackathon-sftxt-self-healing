@@ -1,5 +1,144 @@
-def main():
-    print("Hello from ftc-hackathon!")
+"""Harness main loop — overseer → probe → document → repeat."""
+
+import asyncio
+import sys
+
+from rich.console import Console
+from rich.panel import Panel
+from rich.text import Text
+
+from lib.config import BUG_ROOT_NODE_ID, BUG_TREE_ID
+from lib.llm import get_chutes_client
+from lib.overseer import run_overseer
+from lib.probe import ProbeResult, run_probe
+from lib.sifttext import SiftTextClient
+
+console = Console()
+
+# Model used for all agents — same model every probe
+MODEL = "deepseek/deepseek-chat"
+MAX_PROBES = 10
+
+
+async def overseer_event(event: str, data: dict) -> None:
+    """Headless console output for overseer events."""
+    match event:
+        case "tool_call":
+            console.print(f"  [dim]overseer → {data['name']}({_short_args(data['args'])})[/dim]")
+        case "tool_result":
+            preview = data["result"][:120].replace("\n", " ")
+            console.print(f"  [dim]  ← {preview}[/dim]")
+        case "briefing":
+            console.print(Panel(data["content"][:600], title="[bold blue]Overseer Briefing[/bold blue]", border_style="blue"))
+
+
+async def probe_event(event: str, data: dict) -> None:
+    """Headless console output for probe events."""
+    match event:
+        case "phase":
+            phase = data["phase"]
+            color = "cyan" if phase == "work" else "yellow"
+            console.print(f"\n[bold {color}]── Phase: {phase.upper()} ──[/bold {color}]")
+        case "tool_call":
+            console.print(f"  [dim]probe → {data['name']}({_short_args(data['args'])})[/dim]")
+        case "tool_result":
+            name = data["name"]
+            result = data["result"]
+            if name == "cargo_build":
+                color = "green" if "Finished" in result else "red"
+                console.print(f"  [{color}]{result[:200]}[/{color}]")
+            else:
+                preview = result[:120].replace("\n", " ")
+                console.print(f"  [dim]  ← {preview}[/dim]")
+        case "assistant":
+            if data["content"]:
+                console.print(f"  [italic]{data['content'][:200]}[/italic]")
+        case "terminal":
+            et = data["event_type"]
+            color = "green" if "pass" in et else "red" if "fail" in et else "yellow"
+            console.print(f"\n[bold {color}]TERMINAL: {et}[/bold {color}]")
+        case "done":
+            nid = data.get("probe_node_id") or "unknown"
+            console.print(f"  [dim]Documented as node {nid[:8]}…[/dim]")
+
+
+def _short_args(args: dict) -> str:
+    """Compact repr of tool args for display."""
+    parts = []
+    for k, v in args.items():
+        s = str(v)
+        if len(s) > 40:
+            s = s[:37] + "…"
+        parts.append(f"{k}={s}")
+    return ", ".join(parts)
+
+
+async def harness() -> None:
+    """Main loop: overseer → probe → document → repeat until resolved."""
+    if not BUG_TREE_ID or not BUG_ROOT_NODE_ID:
+        console.print("[red]Set BUG_TREE_ID and BUG_ROOT_NODE_ID in .env[/red]")
+        sys.exit(1)
+
+    console.print(Panel(
+        f"Tree: {BUG_TREE_ID}\nRoot: {BUG_ROOT_NODE_ID}\nModel: {MODEL}",
+        title="[bold]FtC Agent Harness[/bold]",
+        border_style="bright_white",
+    ))
+
+    llm = get_chutes_client()
+    sifttext = SiftTextClient(tree_scope=BUG_TREE_ID)
+
+    try:
+        for probe_num in range(1, MAX_PROBES + 1):
+            console.rule(f"[bold purple]Probe {probe_num}[/bold purple]")
+
+            # --- Overseer phase ---
+            console.print("\n[bold purple]Overseer analyzing tree…[/bold purple]")
+            briefing = await run_overseer(
+                llm=llm,
+                model=MODEL,
+                sifttext=sifttext,
+                tree_id=BUG_TREE_ID,
+                on_event=overseer_event,
+            )
+
+            if not briefing.strip():
+                console.print("[yellow]Overseer returned empty briefing. Retrying…[/yellow]")
+                continue
+
+            # --- Probe phase ---
+            console.print(f"\n[bold cyan]Launching probe {probe_num}…[/bold cyan]")
+            kill_event = asyncio.Event()
+            result: ProbeResult = await run_probe(
+                llm=llm,
+                model=MODEL,
+                sifttext=sifttext,
+                context=briefing,
+                parent_id=BUG_ROOT_NODE_ID,
+                probe_number=probe_num,
+                kill_event=kill_event,
+                on_event=probe_event,
+            )
+
+            # --- Check termination ---
+            if result.terminal_event.event_type == "build_pass" and result.probe_node_id:
+                console.print(
+                    f"\n[bold green]Build passed on probe {probe_num}. "
+                    f"Smoke test the server, then check the tree.[/bold green]"
+                )
+                # Don't auto-stop — the next overseer will see the resolved node
+                # and either confirm or continue investigating.
+
+            console.print(f"\n[dim]Probe {probe_num} complete. Cycling to overseer…[/dim]\n")
+
+        console.print(f"[yellow]Reached max probes ({MAX_PROBES}). Stopping.[/yellow]")
+
+    finally:
+        await sifttext.close()
+
+
+def main() -> None:
+    asyncio.run(harness())
 
 
 if __name__ == "__main__":

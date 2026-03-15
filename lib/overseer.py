@@ -1,0 +1,104 @@
+"""Overseer agent — reads the bug tree and produces a briefing for the next probe."""
+
+import json
+from collections.abc import Callable, Awaitable
+
+from openai import AsyncOpenAI
+
+from lib.config import load_prompt
+from lib.dispatch import execute_overseer_tool
+from lib.sifttext import SiftTextClient
+from lib.tools import OVERSEER_TOOLS
+
+MAX_TURNS = 15
+
+
+async def run_overseer(
+    llm: AsyncOpenAI,
+    model: str,
+    sifttext: SiftTextClient,
+    tree_id: str,
+    on_event: Callable[[str, dict], Awaitable[None]] | None = None,
+) -> str:
+    """Run the overseer agent loop. Returns the markdown briefing.
+
+    Args:
+        llm: OpenAI-compatible async client.
+        model: Model identifier (e.g. "deepseek/deepseek-chat").
+        sifttext: Initialized SiftTextClient scoped to the bug tree.
+        tree_id: Bug tree UUID.
+        on_event: Optional async callback for TUI integration.
+            Events: ("tool_call", {name, args}), ("tool_result", {name, result}),
+                    ("thinking", {content}), ("briefing", {content})
+    """
+    system_prompt = load_prompt("overseer")
+    messages: list[dict] = [{"role": "system", "content": system_prompt}]
+
+    async def emit(event: str, data: dict) -> None:
+        if on_event:
+            await on_event(event, data)
+
+    for _ in range(MAX_TURNS):
+        resp = await llm.chat.completions.create(
+            model=model,
+            messages=messages,
+            tools=OVERSEER_TOOLS,
+        )
+        choice = resp.choices[0]
+        msg = choice.message
+
+        # Append assistant message to history
+        messages.append(_serialize_message(msg))
+
+        if not msg.tool_calls:
+            # Final message = the briefing
+            briefing = msg.content or ""
+            await emit("briefing", {"content": briefing})
+            return briefing
+
+        # Execute each tool call
+        for tc in msg.tool_calls:
+            name = tc.function.name
+            args = json.loads(tc.function.arguments) if tc.function.arguments else {}
+            await emit("tool_call", {"name": name, "args": args})
+
+            try:
+                result = await execute_overseer_tool(sifttext, tree_id, name, args)
+            except Exception as e:
+                result = f"Error: {e}"
+
+            await emit("tool_result", {"name": name, "result": result[:500]})
+
+            messages.append(
+                {"role": "tool", "tool_call_id": tc.id, "content": result}
+            )
+
+    # Exhausted turns — force a final completion without tools
+    messages.append(
+        {
+            "role": "user",
+            "content": "You've used all available tool calls. Write your briefing now with the information you have.",
+        }
+    )
+    resp = await llm.chat.completions.create(model=model, messages=messages)
+    briefing = resp.choices[0].message.content or ""
+    await emit("briefing", {"content": briefing})
+    return briefing
+
+
+def _serialize_message(msg) -> dict:
+    """Convert an OpenAI message object to a dict for the messages list."""
+    out: dict = {"role": msg.role, "content": msg.content or ""}
+    if msg.tool_calls:
+        out["tool_calls"] = [
+            {
+                "id": tc.id,
+                "type": "function",
+                "function": {
+                    "name": tc.function.name,
+                    "arguments": tc.function.arguments,
+                },
+            }
+            for tc in msg.tool_calls
+        ]
+    return out
