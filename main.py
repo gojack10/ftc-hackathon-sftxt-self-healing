@@ -92,9 +92,19 @@ async def harness() -> None:
         console.print("[red]Set BUG_TREE_ID and BUG_ROOT_NODE_ID in .env[/red]")
         sys.exit(1)
 
+    # Become process group leader so killing us kills all children (cargo, rustc, etc.)
+    os.setpgrp()
+
     # Write pidfile so external agents can send SIGTERM to stop gracefully
     PIDFILE.parent.mkdir(exist_ok=True)
     PIDFILE.write_text(str(os.getpid()))
+
+    def _kill_group() -> None:
+        """Kill our entire process group on exit."""
+        try:
+            os.killpg(0, signal.SIGKILL)
+        except OSError:
+            pass
 
     # SIGTERM → cancel the running loop gracefully
     stop = asyncio.Event()
@@ -113,12 +123,7 @@ async def harness() -> None:
     sifttext = SiftTextClient(tree_scope=BUG_TREE_ID)
 
     try:
-        probe_num = 0
         while not stop.is_set():
-            probe_num += 1
-            console.rule(f"[bold purple]Probe {probe_num}[/bold purple]")
-            log_info("harness", f"=== Probe {probe_num} ===")
-
             # --- Overseer phase ---
             console.print("\n[bold purple]Overseer analyzing tree…[/bold purple]")
             briefing = await run_overseer(
@@ -135,7 +140,7 @@ async def harness() -> None:
                 continue
 
             # --- Probe phase ---
-            console.print(f"\n[bold cyan]Launching probe {probe_num}…[/bold cyan]")
+            console.print(f"\n[bold cyan]Launching probe…[/bold cyan]")
             result: ProbeResult = await run_probe(
                 llm=llm,
                 model=MODEL,
@@ -147,16 +152,14 @@ async def harness() -> None:
             )
 
             # --- Check termination ---
-            log_info("harness", f"probe {probe_num} complete — terminal={result.terminal_event.event_type}")
+            log_info("harness", f"probe complete — terminal={result.terminal_event.event_type}")
             if result.terminal_event.event_type == "build_pass" and result.probe_node_id:
                 console.print(
-                    f"\n[bold green]Build passed on probe {probe_num}. "
+                    f"\n[bold green]Build passed! "
                     f"Smoke test the server, then check the tree.[/bold green]"
                 )
-                # Don't auto-stop — the next overseer will see the resolved node
-                # and either confirm or continue investigating.
 
-            console.print(f"\n[dim]Probe {probe_num} complete. Cycling to overseer…[/dim]\n")
+            console.print(f"\n[dim]Probe complete. Cycling to overseer…[/dim]\n")
 
         if stop.is_set():
             log_info("harness", "stopped by signal")
@@ -165,6 +168,7 @@ async def harness() -> None:
     finally:
         await sifttext.close()
         PIDFILE.unlink(missing_ok=True)
+        _kill_group()
 
 
 def main() -> None:

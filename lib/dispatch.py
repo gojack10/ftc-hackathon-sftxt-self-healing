@@ -5,9 +5,12 @@ The harness injects protocol params (tree_id, etc.) so agent prompts stay clean.
 """
 
 import json
+import re
 
 from lib import codebase
 from lib.sifttext import SiftTextClient
+
+_PROBE_NAME_RE = re.compile(r"^Probe \d+: ")
 
 
 async def execute_documentation_tool(
@@ -16,11 +19,30 @@ async def execute_documentation_tool(
     """Dispatch documentation-phase tool calls to SiftTextClient write methods."""
     match name:
         case "create_node":
+            node_name = args["name"]
+            if not _PROBE_NAME_RE.match(node_name):
+                return json.dumps({
+                    "error": (
+                        f"Node name must start with 'Probe N: ' "
+                        f"(e.g. 'Probe 4: NBT serialization fix'). "
+                        f"Got: '{node_name}'. "
+                        f"Check the overseer briefing for your probe number."
+                    )
+                })
+            crystallization = (args.get("crystallization") or "").strip()
+            if not crystallization:
+                return json.dumps({
+                    "error": (
+                        "crystallization is required and cannot be empty. "
+                        "Include: ### Approach, ### Files Touched, ### Result, "
+                        "### Freeform Notes."
+                    )
+                })
             return await client.create_node(
-                name=args["name"],
+                name=node_name,
                 scope=args["scope"],
                 parent_id=args["parent_id"],
-                crystallization=args.get("crystallization"),
+                crystallization=crystallization,
             )
         case "add_ruled_out":
             return await client.add_ruled_out(

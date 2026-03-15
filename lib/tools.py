@@ -152,6 +152,7 @@ CODEBASE_TOOLS = [
                 "Pipes (|), chaining (&&, ;) supported. "
                 "No file writes through bash — use create_file / replace_in_file instead. "
                 "Destructive git commands (reset --hard, checkout, clean) are blocked. "
+                "cargo: never use --workspace, --all, or --quiet. Just 'cargo build' or 'cargo build -p pumpkin-world'. "
                 "Examples: "
                 "'cargo build', "
                 "'git add -A && git commit -m \"fix: shulker box\"', "
