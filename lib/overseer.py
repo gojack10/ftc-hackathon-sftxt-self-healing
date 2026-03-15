@@ -53,7 +53,11 @@ async def run_overseer(
                 "phase": "overseer",
                 "prompt_tokens": resp.usage.prompt_tokens,
                 "completion_tokens": resp.usage.completion_tokens,
-                "total_tokens": resp.usage.prompt_tokens,
+                "total_tokens": resp.usage.total_tokens,
+                "reasoning_tokens": getattr(
+                    getattr(resp.usage, "completion_tokens_details", None),
+                    "reasoning_tokens", None
+                ),
             })
         choice = resp.choices[0]
         msg = choice.message
@@ -61,8 +65,11 @@ async def run_overseer(
         # Append assistant message to history
         messages.append(_serialize_message(msg))
 
-        # Some reasoning models (Qwen3.5) put output in reasoning_content
-        content = msg.content or getattr(msg, "reasoning_content", None) or ""
+        # Reasoning models (e.g. Qwen3 via Chutes) return both fields
+        reasoning = getattr(msg, "reasoning_content", None) or ""
+        content = msg.content or ""
+        if reasoning:
+            await emit("reasoning", {"phase": "overseer", "content": reasoning})
 
         tool_calls = [tc for tc in (msg.tool_calls or []) if tc.function]
         if not tool_calls:
@@ -79,7 +86,13 @@ async def run_overseer(
             try:
                 result = await execute_overseer_tool(sifttext, tree_id, name, args)
             except Exception as e:
-                result = f"Error: {e}"
+                result = json.dumps({
+                    "error": (
+                        f"Tool '{name}' crashed: {type(e).__name__}: {e}. "
+                        f"You called it with: {json.dumps(args, default=str)}. "
+                        f"Check your parameter names and values and try again."
+                    )
+                })
 
             await emit("tool_result", {"name": name, "result": result[:500]})
 
@@ -100,7 +113,11 @@ async def run_overseer(
             "phase": "overseer",
             "prompt_tokens": resp.usage.prompt_tokens,
             "completion_tokens": resp.usage.completion_tokens,
-            "total_tokens": resp.usage.prompt_tokens,
+            "total_tokens": resp.usage.total_tokens,
+            "reasoning_tokens": getattr(
+                getattr(resp.usage, "completion_tokens_details", None),
+                "reasoning_tokens", None
+            ),
         })
     briefing = resp.choices[0].message.content or ""
     await emit("briefing", {"content": briefing})
@@ -109,7 +126,8 @@ async def run_overseer(
 
 def _serialize_message(msg) -> dict:
     """Convert an OpenAI message object to a dict for the messages list."""
-    out: dict = {"role": msg.role, "content": msg.content or ""}
+    content = msg.content or getattr(msg, "reasoning_content", None) or ""
+    out: dict = {"role": msg.role, "content": content}
     if msg.tool_calls:
         out["tool_calls"] = [
             {

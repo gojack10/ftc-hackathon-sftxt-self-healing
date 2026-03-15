@@ -382,8 +382,10 @@ class HarnessApp(App):
                 self._total_prompt_tokens += data["prompt_tokens"]
                 self._total_completion_tokens += data["completion_tokens"]
                 self._update_stats()
+            case "reasoning":
+                for line in data["content"].split("\n"):
+                    log.write(Text(line, style="dim"))
             case "briefing":
-                # Reasoning above already dimmed via tool_call/result styling.
                 # Briefing content stays bright.
                 log.write(Text("─" * 40, style=C_WHITE))
                 for line in data["content"].split("\n"):
@@ -443,6 +445,11 @@ class HarnessApp(App):
                 else:
                     preview = result[:120].replace("\n", " ")
                     tlog.write(Text(f"  <- {preview}", style=C_WHITE))
+
+            case "reasoning":
+                if data.get("content"):
+                    for line in data["content"].split("\n"):
+                        wlog.write(Text(line, style="dim"))
 
             case "assistant":
                 if data.get("content"):

@@ -93,7 +93,11 @@ async def run_probe(
                 "phase": "work",
                 "prompt_tokens": resp.usage.prompt_tokens,
                 "completion_tokens": resp.usage.completion_tokens,
-                "total_tokens": resp.usage.prompt_tokens,
+                "total_tokens": resp.usage.total_tokens,
+                "reasoning_tokens": getattr(
+                    getattr(resp.usage, "completion_tokens_details", None),
+                    "reasoning_tokens", None
+                ),
             })
         choice = resp.choices[0]
         msg = choice.message
@@ -107,8 +111,11 @@ async def run_probe(
             )
             break
 
-        # Some reasoning models put output in reasoning_content
-        content = msg.content or getattr(msg, "reasoning_content", None) or ""
+        # Reasoning models (e.g. Qwen3 via Chutes) return both fields
+        reasoning = getattr(msg, "reasoning_content", None) or ""
+        content = msg.content or ""
+        if reasoning:
+            await emit("reasoning", {"phase": "work", "content": reasoning})
         if content:
             await emit("assistant", {"phase": "work", "content": content})
 
@@ -177,13 +184,20 @@ async def run_probe(
                 "phase": "document",
                 "prompt_tokens": resp.usage.prompt_tokens,
                 "completion_tokens": resp.usage.completion_tokens,
-                "total_tokens": resp.usage.prompt_tokens,
+                "total_tokens": resp.usage.total_tokens,
+                "reasoning_tokens": getattr(
+                    getattr(resp.usage, "completion_tokens_details", None),
+                    "reasoning_tokens", None
+                ),
             })
         choice = resp.choices[0]
         msg = choice.message
         messages.append(_serialize_message(msg))
 
-        doc_content = msg.content or getattr(msg, "reasoning_content", None) or ""
+        doc_reasoning = getattr(msg, "reasoning_content", None) or ""
+        doc_content = msg.content or ""
+        if doc_reasoning:
+            await emit("reasoning", {"phase": "document", "content": doc_reasoning})
         if doc_content:
             await emit("assistant", {"phase": "document", "content": doc_content})
 
@@ -246,7 +260,8 @@ def _extract_node_id(result: str) -> str | None:
 
 def _serialize_message(msg) -> dict:
     """Convert an OpenAI message object to a dict."""
-    out: dict = {"role": msg.role, "content": msg.content or ""}
+    content = msg.content or getattr(msg, "reasoning_content", None) or ""
+    out: dict = {"role": msg.role, "content": content}
     if msg.tool_calls:
         out["tool_calls"] = [
             {

@@ -51,18 +51,25 @@ def log_event(source: str, event: str, data: dict) -> None:
             result = data.get("result", "")[:200].replace("\n", " ")
             logger.info("[%s] ← %s: %s", source, name, result)
         case "tokens":
+            reasoning = data.get("reasoning_tokens")
+            suffix = f", {reasoning}r" if reasoning else ""
             logger.info(
-                "[%s] tokens: %s total (%sp + %sc)",
+                "[%s] tokens: %s total (%sp + %sc%s)",
                 source,
                 data.get("total_tokens"),
                 data.get("prompt_tokens"),
                 data.get("completion_tokens"),
+                suffix,
             )
         case "phase":
             logger.info("[%s] ── %s ──", source, data.get("phase", "").upper())
         case "briefing":
             content = data.get("content", "")[:400].replace("\n", " | ")
             logger.info("[%s] briefing: %s", source, content)
+        case "reasoning":
+            content = data.get("content", "")
+            if content:
+                logger.info("[%s] reasoning: %s", source, content[:200].replace("\n", " "))
         case "assistant":
             content = data.get("content", "")
             if content:
