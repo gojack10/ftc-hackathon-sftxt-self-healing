@@ -569,7 +569,7 @@ def _short_args(args: dict) -> str:
     return ", ".join(parts)
 
 
-def run_tui(model: str = MODEL, max_probes: int = MAX_PROBES) -> None:
+def run_tui(max_probes: int = MAX_PROBES) -> None:
     """Launch the TUI."""
-    app = HarnessApp(model=model, max_probes=max_probes)
+    app = HarnessApp(max_probes=max_probes)
     app.run()
