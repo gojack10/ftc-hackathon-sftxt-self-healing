@@ -4,6 +4,7 @@ import asyncio
 import os
 import re
 import shlex
+import signal
 from pathlib import Path
 
 from lib.config import PUMPKIN_DIR
@@ -39,6 +40,9 @@ BLOCKED_PATTERNS = re.compile(
     r"|git\s+clean"
     r"|sed\s+-i|sed\s+--in-place"
     r"|tee\s"
+    r"|cargo\s+.*--workspace"
+    r"|cargo\s+.*--all"
+    r"|--quiet"
     r")",
     re.IGNORECASE,
 )
@@ -82,11 +86,12 @@ async def _run(cmd: str, cwd: str | None = None, timeout: int = 30) -> str:
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.STDOUT,
         cwd=cwd or str(PUMPKIN_DIR),
+        start_new_session=True,  # own process group so we can kill the whole tree
     )
     try:
         stdout, _ = await asyncio.wait_for(proc.communicate(), timeout=timeout)
     except asyncio.TimeoutError:
-        proc.kill()
+        os.killpg(proc.pid, signal.SIGKILL)
         return (
             f"Command timed out after {timeout}s: {cmd}\n"
             f"Hint: scope searches to a specific directory instead of the whole repo. "
