@@ -145,15 +145,18 @@ CODEBASE_TOOLS = [
         "function": {
             "name": "bash",
             "description": (
-                "Run a read-only bash command in the Pumpkin codebase root directory. "
+                "Run a bash command in the Pumpkin codebase root directory. "
                 "Output is truncated at 10K chars. "
-                "Allowed commands: cat, head, tail, grep, rg, find, ls, tree, wc, sed, awk, sort, uniq, cut, tr, file, stat, echo, pwd. "
-                "Pipes are supported. No writes, no redirects, no rm/mv/chmod. "
-                "Use write_file for edits. Examples: "
+                "Allowed: cat, head, tail, grep, rg, find, ls, tree, wc, sed, awk, sort, uniq, cut, tr, "
+                "file, stat, echo, pwd, cargo, git, kill, lsof, diff, timeout. "
+                "Pipes (|), chaining (&&, ;) supported. "
+                "No file writes through bash — use create_file / replace_in_file instead. "
+                "Destructive git commands (reset --hard, checkout, clean) are blocked. "
+                "Examples: "
+                "'cargo build', "
+                "'git add -A && git commit -m \"fix: shulker box\"', "
                 "'rg \"ShulkerBox\" pumpkin/src --type rust -m 20', "
-                "'sed -n \"2930,3000p\" pumpkin/src/world/mod.rs', "
-                "'find pumpkin/src -name \"*shulker*\"', "
-                "'head -100 pumpkin/src/block/mod.rs'"
+                "'sed -n \"100,150p\" pumpkin/src/block/mod.rs'"
             ),
             "parameters": {
                 "type": "object",
@@ -167,13 +170,16 @@ CODEBASE_TOOLS = [
     {
         "type": "function",
         "function": {
-            "name": "write_file",
-            "description": "Write content to a file in the Pumpkin codebase.",
+            "name": "create_file",
+            "description": (
+                "Create a new file in the Pumpkin codebase. "
+                "Fails if the file already exists — use replace_in_file for edits."
+            ),
             "parameters": {
                 "type": "object",
                 "properties": {
                     "path": {"type": "string", "description": "Relative path from Pumpkin root"},
-                    "content": {"type": "string", "description": "Full file content to write"},
+                    "content": {"type": "string", "description": "Full file content"},
                 },
                 "required": ["path", "content"],
             },
@@ -182,62 +188,21 @@ CODEBASE_TOOLS = [
     {
         "type": "function",
         "function": {
-            "name": "cargo_build",
-            "description": "Run cargo build and return output. Use to verify your changes compile.",
-            "parameters": {
-                "type": "object",
-                "properties": {},
-                "required": [],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "cargo_run",
-            "description": "Start the Pumpkin server. Use after a successful build for smoke testing.",
-            "parameters": {
-                "type": "object",
-                "properties": {},
-                "required": [],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "server_kill",
-            "description": "Kill the running Pumpkin server process.",
-            "parameters": {
-                "type": "object",
-                "properties": {},
-                "required": [],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "git_commit",
-            "description": "Stage all changes and commit with the given message.",
+            "name": "replace_in_file",
+            "description": (
+                "Replace text in an existing file. MUST read the file first with bash (cat/sed -n/head). "
+                "Copy the exact text you want to change into old_string, put the modified version in new_string. "
+                "Whitespace-tolerant: handles trailing whitespace and indentation differences. "
+                "old_string must match exactly ONE location — if ambiguous, include more surrounding lines."
+            ),
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "message": {"type": "string", "description": "Commit message"},
+                    "path": {"type": "string", "description": "Relative path from Pumpkin root"},
+                    "old_string": {"type": "string", "description": "Exact text to find (copy from file)"},
+                    "new_string": {"type": "string", "description": "Replacement text"},
                 },
-                "required": ["message"],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "git_diff",
-            "description": "Show current unstaged and staged changes.",
-            "parameters": {
-                "type": "object",
-                "properties": {},
-                "required": [],
+                "required": ["path", "old_string", "new_string"],
             },
         },
     },

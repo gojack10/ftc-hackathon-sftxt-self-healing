@@ -69,17 +69,17 @@ async def execute_codebase_tool(name: str, args: dict) -> str:
     match name:
         case "bash":
             return await codebase.run_bash(command=args["command"])
-        case "write_file":
-            return await codebase.write_file(path=args["path"], content=args["content"])
-        case "cargo_build":
-            return await codebase.cargo_build()
-        case "cargo_run":
-            return await codebase.cargo_run()
-        case "server_kill":
-            return await codebase.server_kill()
-        case "git_commit":
-            return await codebase.git_commit(message=args["message"])
-        case "git_diff":
-            return await codebase.git_diff()
+        case "create_file":
+            return await codebase.create_file(
+                path=args["path"], content=args["content"]
+            )
+        case "replace_in_file":
+            return await codebase.replace_in_file(
+                path=args["path"],
+                old_string=args["old_string"],
+                new_string=args["new_string"],
+            )
         case _:
-            return json.dumps({"error": f"Unknown tool: {name}. Available: bash, write_file, cargo_build, cargo_run, server_kill, git_commit, git_diff"})
+            return json.dumps(
+                {"error": f"Unknown tool: {name}. Available: bash, create_file, replace_in_file"}
+            )

@@ -133,11 +133,12 @@ async def run_probe(
             except Exception as e:
                 result = f"Error: {e}"
 
-            await emit("tool_result", {"phase": "work", "name": name, "result": result[:500]})
+            await emit("tool_result", {"phase": "work", "name": name, "args": args, "result": result[:500]})
             messages.append({"role": "tool", "tool_call_id": tc.id, "content": result})
 
             # Track build results
-            if name == "cargo_build":
+            is_build = name == "bash" and "cargo build" in args.get("command", "")
+            if is_build:
                 last_build_output = result
                 last_build_passed = _build_passed(result)
 

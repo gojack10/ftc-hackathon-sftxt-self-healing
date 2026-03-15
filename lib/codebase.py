@@ -4,41 +4,51 @@ import asyncio
 import os
 import re
 import shlex
+from pathlib import Path
 
 from lib.config import PUMPKIN_DIR
 
 MAX_RESULT_CHARS = 10_000
 
-# Commands the probe is allowed to run. Read-only exploration only.
+# Commands the probe is allowed to run.
 ALLOWED_COMMANDS = frozenset({
-    "cat", "head", "tail",          # file reading
-    "grep", "egrep", "fgrep", "rg", # searching
-    "find",                          # file discovery
-    "ls", "tree",                    # directory listing
-    "wc",                            # counting
-    "sed",                           # line range extraction (sed -n '10,20p')
-    "awk",                           # text processing
-    "sort", "uniq", "cut", "tr",     # text processing
+    "cat", "head", "tail",              # file reading
+    "grep", "egrep", "fgrep", "rg",     # searching
+    "find",                              # file discovery
+    "ls", "tree",                        # directory listing
+    "wc",                                # counting
+    "sed", "awk",                        # text processing (read-only)
+    "sort", "uniq", "cut", "tr",         # text processing
     "echo", "pwd", "basename", "dirname",  # basics
-    "file", "stat",                  # file info
-    "xargs",                         # piping helper
+    "file", "stat",                      # file info
+    "xargs",                             # piping helper
+    "cargo",                             # build & run
+    "git",                               # version control
+    "kill", "lsof",                      # process management
+    "diff",                              # file comparison
+    "timeout",                           # command timeout control
 })
 
-# Patterns that should never appear in any command
+# Patterns that should never appear in any command.
+# Source file mutations must go through create_file / replace_in_file.
 BLOCKED_PATTERNS = re.compile(
-    r"(rm\s|rmdir|mv\s|chmod|chown|curl|wget|>|>>|mkfifo|nc\s|python|node\s|sudo|eval\s|exec\s)",
+    r"("
+    r"rm\s|rmdir|mv\s|chmod|chown|curl|wget|>|>>|mkfifo|nc\s|python|node\s|sudo|eval\s|exec\s"
+    r"|git\s+reset\s+--hard"
+    r"|git\s+checkout"
+    r"|git\s+clean"
+    r"|sed\s+-i|sed\s+--in-place"
+    r"|tee\s"
+    r")",
     re.IGNORECASE,
 )
 
 
 def _validate_command(cmd: str) -> str | None:
     """Validate a bash command. Returns error string if rejected, None if OK."""
-    # Block redirects and dangerous patterns anywhere in the command
     if BLOCKED_PATTERNS.search(cmd):
-        return f"Blocked: command contains a disallowed operation. Read-only commands only."
+        return "Blocked: command contains a disallowed operation."
 
-    # Parse the pipeline and check each segment's first token
-    # Split on pipes, semicolons, &&, ||
     segments = re.split(r'\||\;|&&|\|\|', cmd)
     for segment in segments:
         segment = segment.strip()
@@ -47,7 +57,7 @@ def _validate_command(cmd: str) -> str | None:
         try:
             tokens = shlex.split(segment)
         except ValueError:
-            return f"Blocked: could not parse command."
+            return "Blocked: could not parse command."
         if not tokens:
             continue
         binary = os.path.basename(tokens[0])
@@ -55,6 +65,14 @@ def _validate_command(cmd: str) -> str | None:
             return f"Blocked: '{binary}' is not allowed. Use: {', '.join(sorted(ALLOWED_COMMANDS))}"
 
     return None
+
+
+def _resolve(path: str) -> Path:
+    """Resolve a relative path within PUMPKIN_DIR. Raises ValueError if it escapes."""
+    resolved = (PUMPKIN_DIR / path).resolve()
+    if not str(resolved).startswith(str(PUMPKIN_DIR.resolve())):
+        raise ValueError(f"Path escapes Pumpkin directory: {path}")
+    return resolved
 
 
 async def _run(cmd: str, cwd: str | None = None, timeout: int = 120) -> str:
@@ -84,6 +102,99 @@ def _truncate(result: str) -> str:
     )
 
 
+# ---------------------------------------------------------------------------
+# Fuzzy matching for replace_in_file
+# ---------------------------------------------------------------------------
+
+def _find_all_exact(content: str, needle: str) -> list[tuple[int, int]]:
+    """Find all exact substring occurrences of needle in content."""
+    results = []
+    start = 0
+    while True:
+        idx = content.find(needle, start)
+        if idx == -1:
+            break
+        results.append((idx, idx + len(needle)))
+        start = idx + 1
+    return results
+
+
+def _find_line_matches(
+    content: str, needle: str, normalize
+) -> list[tuple[int, int]]:
+    """Find matches using line-by-line comparison with a normalization function.
+
+    Returns list of (start, end) character positions in the original content.
+    """
+    file_lines = content.split("\n")
+    needle_lines = needle.split("\n")
+    n = len(needle_lines)
+
+    if n == 0:
+        return []
+
+    needle_normalized = [normalize(line) for line in needle_lines]
+
+    # Pre-compute line start positions
+    line_starts: list[int] = []
+    pos = 0
+    for line in file_lines:
+        line_starts.append(pos)
+        pos += len(line) + 1  # +1 for \n
+
+    matches = []
+    for i in range(len(file_lines) - n + 1):
+        window_normalized = [normalize(file_lines[i + j]) for j in range(n)]
+        if window_normalized == needle_normalized:
+            start = line_starts[i]
+            end = line_starts[i + n - 1] + len(file_lines[i + n - 1])
+            matches.append((start, end))
+
+    return matches
+
+
+def _find_match(content: str, old_string: str) -> tuple[int, int] | str:
+    """Find old_string in content using a 3-strategy fuzzy matching pipeline.
+
+    Returns (start, end) on unique match, or error string on failure.
+    """
+    # Strategy 1: Exact substring match
+    matches = _find_all_exact(content, old_string)
+    if len(matches) == 1:
+        return matches[0]
+    if len(matches) > 1:
+        return (
+            f"Ambiguous: found {len(matches)} exact matches. "
+            f"Include more surrounding lines to disambiguate."
+        )
+
+    # Strategy 2: Line-trimmed (strip trailing whitespace per line)
+    matches = _find_line_matches(content, old_string, str.rstrip)
+    if len(matches) == 1:
+        return matches[0]
+    if len(matches) > 1:
+        return (
+            f"Ambiguous: found {len(matches)} matches after trimming trailing whitespace. "
+            f"Include more surrounding lines to disambiguate."
+        )
+
+    # Strategy 3: Indentation-flexible (strip all leading/trailing whitespace)
+    matches = _find_line_matches(content, old_string, str.strip)
+    if len(matches) == 1:
+        return matches[0]
+    if len(matches) > 1:
+        return (
+            f"Ambiguous: found {len(matches)} matches after ignoring indentation. "
+            f"Include more surrounding lines to disambiguate."
+        )
+
+    return "No match found. Re-read the file and copy the exact text you want to replace."
+
+
+# ---------------------------------------------------------------------------
+# Public API
+# ---------------------------------------------------------------------------
+
 async def run_bash(command: str) -> str:
     """Run a validated bash command in the Pumpkin codebase directory."""
     error = _validate_command(command)
@@ -93,58 +204,44 @@ async def run_bash(command: str) -> str:
     return _truncate(result)
 
 
-async def write_file(path: str, content: str) -> str:
-    """Write content to a file in the Pumpkin codebase."""
-    resolved = (PUMPKIN_DIR / path).resolve()
-    if not str(resolved).startswith(str(PUMPKIN_DIR.resolve())):
-        raise ValueError(f"Path escapes Pumpkin directory: {path}")
+async def create_file(path: str, content: str) -> str:
+    """Create a new file in the Pumpkin codebase. Fails if file already exists."""
+    try:
+        resolved = _resolve(path)
+    except ValueError as e:
+        return f"Error: {e}"
+    if resolved.exists():
+        return (
+            f"Error: File '{path}' already exists. "
+            f"Use replace_in_file to edit existing files."
+        )
     os.makedirs(os.path.dirname(resolved), exist_ok=True)
     with open(resolved, "w") as f:
         f.write(content)
-    return f"Wrote {len(content)} bytes to {path}"
+    return f"Created {path} ({len(content)} bytes)"
 
 
-async def cargo_build() -> str:
-    """Run cargo build and return output."""
-    result = await _run("cargo build 2>&1", timeout=300)
-    return _truncate(result)
-
-
-async def cargo_run() -> str:
-    """Start the Pumpkin server in background, return initial output."""
-    proc = await asyncio.create_subprocess_shell(
-        "cargo run 2>&1",
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.STDOUT,
-        cwd=str(PUMPKIN_DIR),
-    )
+async def replace_in_file(path: str, old_string: str, new_string: str) -> str:
+    """Replace old_string with new_string in an existing file."""
     try:
-        stdout, _ = await asyncio.wait_for(proc.communicate(), timeout=10)
-        return stdout.decode(errors="replace")
-    except asyncio.TimeoutError:
-        return "Server started (process still running). Ready for smoke testing."
+        resolved = _resolve(path)
+    except ValueError as e:
+        return f"Error: {e}"
+    if not resolved.exists():
+        return (
+            f"Error: File '{path}' does not exist. "
+            f"Use create_file to create new files."
+        )
 
+    content = resolved.read_text()
+    result = _find_match(content, old_string)
+    if isinstance(result, str):
+        return f"Error: {result}"
 
-async def server_kill() -> str:
-    """Kill the running Pumpkin server process on port 25565."""
-    result = await _run("lsof -ti :25565 | xargs kill -9 2>&1 || echo 'No process on port 25565'")
-    return result.strip()
+    start, end = result
+    new_content = content[:start] + new_string + content[end:]
 
+    with open(resolved, "w") as f:
+        f.write(new_content)
 
-async def git_commit(message: str) -> str:
-    """Stage all changes and commit."""
-    await _run("git add -A")
-    return await _run(f"git commit -m {shlex.quote(message)}")
-
-
-async def git_diff() -> str:
-    """Show current unstaged and staged changes."""
-    unstaged = await _run("git diff")
-    staged = await _run("git diff --cached")
-    parts = []
-    if staged.strip():
-        parts.append(f"=== STAGED ===\n{staged}")
-    if unstaged.strip():
-        parts.append(f"=== UNSTAGED ===\n{unstaged}")
-    result = "\n".join(parts) if parts else "No changes."
-    return _truncate(result)
+    return f"Replaced {end - start} chars with {len(new_string)} chars in {path}"

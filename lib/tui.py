@@ -438,7 +438,8 @@ class HarnessApp(App):
             case "tool_result":
                 name = data["name"]
                 result = data["result"]
-                if name == "cargo_build":
+                is_build = name == "bash" and "cargo build" in data.get("args", {}).get("command", "")
+                if is_build:
                     passed = not any(
                         err in result.lower()
                         for err in ("error[", "could not compile")

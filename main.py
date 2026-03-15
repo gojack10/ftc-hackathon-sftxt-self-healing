@@ -54,7 +54,8 @@ async def probe_event(event: str, data: dict) -> None:
         case "tool_result":
             name = data["name"]
             result = data["result"]
-            if name == "cargo_build":
+            is_build = name == "bash" and "cargo build" in data.get("args", {}).get("command", "")
+            if is_build:
                 color = "green" if "Finished" in result else "red"
                 console.print(f"  [{color}]{result[:200]}[/{color}]")
             else:
