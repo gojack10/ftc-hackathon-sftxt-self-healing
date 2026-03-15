@@ -1,6 +1,57 @@
-"""OpenAI function calling tool definitions for each agent phase."""
+"""OpenAI function calling tool definitions for the agent.
 
-DOCUMENTATION_TOOLS = [
+Single flat AGENT_TOOLS list. Code tools are gated at dispatch time via
+code_revoked flag, not by tool visibility.
+"""
+
+AGENT_TOOLS = [
+    # --- Tree-read tools ---
+    {
+        "type": "function",
+        "function": {
+            "name": "get_outline",
+            "description": "Get the tree outline. Shows node hierarchy with status and micro_summaries.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "tree_id": {"type": "string", "description": "UUID of the tree"},
+                    "max_depth": {"type": "integer", "description": "Max depth to show (default 2)"},
+                    "node_id": {"type": "string", "description": "Start from this node instead of root"},
+                },
+                "required": ["tree_id"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "get_node",
+            "description": "Get full details of a node: scope, crystallization, vitals, children, links.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "node_id": {"type": "string", "description": "UUID of the node"},
+                },
+                "required": ["node_id"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "search",
+            "description": "Search nodes by content. Uses semantic + keyword matching.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "description": "Search query"},
+                    "tree_id": {"type": "string", "description": "UUID of the tree to search within"},
+                },
+                "required": ["query", "tree_id"],
+            },
+        },
+    },
+    # --- Tree-write tools ---
     {
         "type": "function",
         "function": {
@@ -92,9 +143,7 @@ DOCUMENTATION_TOOLS = [
             },
         },
     },
-]
-
-CODEBASE_TOOLS = [
+    # --- Code tools ---
     {
         "type": "function",
         "function": {
@@ -162,4 +211,20 @@ CODEBASE_TOOLS = [
             },
         },
     },
+    # --- Control ---
+    {
+        "type": "function",
+        "function": {
+            "name": "signal_done",
+            "description": "Signal that you are finished. Call this when your work is complete.",
+            "parameters": {
+                "type": "object",
+                "properties": {},
+                "required": [],
+            },
+        },
+    },
 ]
+
+# Subsets for dispatch-level gating
+CODE_TOOL_NAMES = frozenset({"bash", "create_file", "replace_in_file"})

@@ -9,9 +9,9 @@ from collections.abc import Callable, Awaitable
 from openai import AsyncOpenAI, BadRequestError
 
 from lib.config import load_prompt
-from lib.dispatch import execute_codebase_tool, execute_documentation_tool
+from lib.dispatch import execute_tool
 from lib.sifttext import SiftTextClient
-from lib.tools import CODEBASE_TOOLS, DOCUMENTATION_TOOLS
+from lib.tools import AGENT_TOOLS
 
 DOC_MAX_TURNS = 10
 
@@ -79,7 +79,7 @@ async def run_probe(
             resp = await llm.chat.completions.create(
                 model=model,
                 messages=messages,
-                tools=CODEBASE_TOOLS,
+                tools=AGENT_TOOLS,
                 max_tokens=70_000,
             )
         except BadRequestError as e:
@@ -138,7 +138,7 @@ async def run_probe(
             await emit("tool_call", {"phase": "work", "name": name, "args": args})
 
             try:
-                result = await execute_codebase_tool(name, args)
+                result = await execute_tool(name, args, sifttext)
             except Exception as e:
                 result = json.dumps({
                     "error": (
@@ -176,7 +176,7 @@ async def run_probe(
         resp = await llm.chat.completions.create(
             model=model,
             messages=messages,
-            tools=DOCUMENTATION_TOOLS,
+            tools=AGENT_TOOLS,
             max_tokens=70_000,
         )
         if resp.usage:
@@ -212,7 +212,7 @@ async def run_probe(
             await emit("tool_call", {"phase": "document", "name": name, "args": args})
 
             try:
-                result = await execute_documentation_tool(sifttext, name, args)
+                result = await execute_tool(name, args, sifttext, code_revoked=True)
             except Exception as e:
                 result = json.dumps({
                     "error": (
