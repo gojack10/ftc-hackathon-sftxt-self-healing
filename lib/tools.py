@@ -58,7 +58,7 @@ AGENT_TOOLS = [
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "name": {"type": "string", "description": "Node name, e.g. 'Probe 3: NBT Format Fix'"},
+                    "name": {"type": "string", "description": "Descriptive node name, e.g. 'NBT Format Fix Attempt'"},
                     "scope": {"type": "string", "description": "What this probe explored"},
                     "parent_id": {"type": "string", "description": "UUID of parent node. Use root for new topics, or an existing node UUID to nest under a related finding."},
                     "crystallization": {"type": "string", "description": "Detailed findings, code changes, build output"},
