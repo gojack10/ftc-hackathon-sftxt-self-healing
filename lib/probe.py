@@ -70,6 +70,7 @@ async def run_probe(
     terminal = TerminalEvent(event_type="budget_exceeded", output="Max turns reached.")
     last_build_output = ""
     last_build_passed = False
+    total_tokens = 0
 
     for turn in range(WORK_MAX_TURNS):
         # Check kill signal
@@ -82,6 +83,14 @@ async def run_probe(
             messages=messages,
             tools=CODEBASE_TOOLS,
         )
+        if resp.usage:
+            total_tokens += resp.usage.total_tokens
+            await emit("tokens", {
+                "phase": "work",
+                "prompt_tokens": resp.usage.prompt_tokens,
+                "completion_tokens": resp.usage.completion_tokens,
+                "total_tokens": total_tokens,
+            })
         choice = resp.choices[0]
         msg = choice.message
         messages.append(_serialize_message(msg))
@@ -140,6 +149,14 @@ async def run_probe(
             messages=messages,
             tools=DOCUMENTATION_TOOLS,
         )
+        if resp.usage:
+            total_tokens += resp.usage.total_tokens
+            await emit("tokens", {
+                "phase": "document",
+                "prompt_tokens": resp.usage.prompt_tokens,
+                "completion_tokens": resp.usage.completion_tokens,
+                "total_tokens": total_tokens,
+            })
         choice = resp.choices[0]
         msg = choice.message
         messages.append(_serialize_message(msg))

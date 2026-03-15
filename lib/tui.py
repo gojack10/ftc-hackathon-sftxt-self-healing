@@ -308,6 +308,14 @@ class HarnessApp(App):
             case "tool_result":
                 preview = data["result"][:120].replace("\n", " ")
                 log.write(Text(f"  ← {preview}", style=C_MUTED))
+            case "tokens":
+                log.write(
+                    Text(
+                        f"tokens: {data['total_tokens']} total "
+                        f"({data['prompt_tokens']}p + {data['completion_tokens']}c)",
+                        style=C_MUTED,
+                    )
+                )
             case "briefing":
                 # Reasoning above already dimmed via tool_call/result styling.
                 # Briefing content stays bright.
@@ -384,6 +392,15 @@ class HarnessApp(App):
                     "worker-header",
                     f"PROBE {self._probe_count} — {et.upper()}",
                     color,
+                )
+
+            case "tokens":
+                wlog.write(
+                    Text(
+                        f"tokens: {data['total_tokens']} total "
+                        f"({data['prompt_tokens']}p + {data['completion_tokens']}c)",
+                        style=C_MUTED,
+                    )
                 )
 
             case "done":
