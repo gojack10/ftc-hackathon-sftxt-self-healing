@@ -2,7 +2,11 @@
 
 import os
 
-import kalibr  # noqa: F401 — auto-patches openai for tracing
+from dotenv import load_dotenv
+
+load_dotenv()
+
+import kalibr  # noqa: F401,E402 — auto-patches openai for tracing
 from openai import AsyncOpenAI
 
 CHUTES_BASE_URL = "https://llm.chutes.ai/v1"
