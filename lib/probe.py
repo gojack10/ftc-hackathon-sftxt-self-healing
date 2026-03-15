@@ -5,7 +5,7 @@ import json
 from dataclasses import dataclass, field
 from collections.abc import Callable, Awaitable
 
-from openai import AsyncOpenAI
+from openai import AsyncOpenAI, BadRequestError
 
 from lib.config import load_prompt
 from lib.dispatch import execute_codebase_tool, execute_documentation_tool
@@ -77,12 +77,19 @@ async def run_probe(
             terminal = TerminalEvent("operator_kill", "Killed by operator.")
             break
 
-        resp = await llm.chat.completions.create(
-            model=model,
-            messages=messages,
-            tools=CODEBASE_TOOLS,
-            max_tokens=70_000,
-        )
+        try:
+            resp = await llm.chat.completions.create(
+                model=model,
+                messages=messages,
+                tools=CODEBASE_TOOLS,
+                max_tokens=70_000,
+            )
+        except BadRequestError as e:
+            terminal = TerminalEvent(
+                "budget_exceeded",
+                f"API rejected request (context too large): {e}",
+            )
+            break
         if resp.usage:
             await emit("tokens", {
                 "phase": "work",

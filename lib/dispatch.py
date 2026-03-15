@@ -67,14 +67,8 @@ async def execute_overseer_tool(
 async def execute_codebase_tool(name: str, args: dict) -> str:
     """Dispatch probe work-phase tool calls to codebase functions."""
     match name:
-        case "read_file":
-            return await codebase.read_file(path=args["path"])
-        case "list_dir":
-            return await codebase.list_dir(path=args.get("path", ""))
-        case "search_code":
-            return await codebase.search_code(
-                pattern=args["pattern"], path=args.get("path")
-            )
+        case "bash":
+            return await codebase.run_bash(command=args["command"])
         case "write_file":
             return await codebase.write_file(path=args["path"], content=args["content"])
         case "cargo_build":
@@ -88,4 +82,4 @@ async def execute_codebase_tool(name: str, args: dict) -> str:
         case "git_diff":
             return await codebase.git_diff()
         case _:
-            return json.dumps({"error": f"Unknown codebase tool: {name}"})
+            return json.dumps({"error": f"Unknown tool: {name}. Available: bash, write_file, cargo_build, cargo_run, server_kill, git_commit, git_diff"})

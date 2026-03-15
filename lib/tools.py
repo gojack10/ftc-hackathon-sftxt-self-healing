@@ -143,43 +143,24 @@ CODEBASE_TOOLS = [
     {
         "type": "function",
         "function": {
-            "name": "read_file",
-            "description": "Read file contents from the Pumpkin codebase.",
+            "name": "bash",
+            "description": (
+                "Run a read-only bash command in the Pumpkin codebase root directory. "
+                "Output is truncated at 10K chars. "
+                "Allowed commands: cat, head, tail, grep, rg, find, ls, tree, wc, sed, awk, sort, uniq, cut, tr, file, stat, echo, pwd. "
+                "Pipes are supported. No writes, no redirects, no rm/mv/chmod. "
+                "Use write_file for edits. Examples: "
+                "'rg \"ShulkerBox\" pumpkin/src --type rust -m 20', "
+                "'sed -n \"2930,3000p\" pumpkin/src/world/mod.rs', "
+                "'find pumpkin/src -name \"*shulker*\"', "
+                "'head -100 pumpkin/src/block/mod.rs'"
+            ),
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "path": {"type": "string", "description": "Relative path from Pumpkin root"},
+                    "command": {"type": "string", "description": "The bash command to run"},
                 },
-                "required": ["path"],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "list_dir",
-            "description": "List directory contents.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "path": {"type": "string", "description": "Relative path from Pumpkin root. Empty for root."},
-                },
-                "required": ["path"],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "search_code",
-            "description": "Search codebase with ripgrep pattern.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "pattern": {"type": "string", "description": "Regex pattern to search for"},
-                    "path": {"type": "string", "description": "Limit search to this subdirectory. Omit for full codebase."},
-                },
-                "required": ["pattern"],
+                "required": ["command"],
             },
         },
     },

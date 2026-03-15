@@ -2,16 +2,59 @@
 
 import asyncio
 import os
+import re
+import shlex
 
 from lib.config import PUMPKIN_DIR
 
+MAX_RESULT_CHARS = 10_000
 
-def _resolve(path: str) -> str:
-    """Resolve a relative path against PUMPKIN_DIR, rejecting traversal."""
-    resolved = (PUMPKIN_DIR / path).resolve()
-    if not str(resolved).startswith(str(PUMPKIN_DIR.resolve())):
-        raise ValueError(f"Path escapes Pumpkin directory: {path}")
-    return str(resolved)
+# Commands the probe is allowed to run. Read-only exploration only.
+ALLOWED_COMMANDS = frozenset({
+    "cat", "head", "tail",          # file reading
+    "grep", "egrep", "fgrep", "rg", # searching
+    "find",                          # file discovery
+    "ls", "tree",                    # directory listing
+    "wc",                            # counting
+    "sed",                           # line range extraction (sed -n '10,20p')
+    "awk",                           # text processing
+    "sort", "uniq", "cut", "tr",     # text processing
+    "echo", "pwd", "basename", "dirname",  # basics
+    "file", "stat",                  # file info
+    "xargs",                         # piping helper
+})
+
+# Patterns that should never appear in any command
+BLOCKED_PATTERNS = re.compile(
+    r"(rm\s|rmdir|mv\s|chmod|chown|curl|wget|>|>>|mkfifo|nc\s|python|node\s|sudo|eval\s|exec\s)",
+    re.IGNORECASE,
+)
+
+
+def _validate_command(cmd: str) -> str | None:
+    """Validate a bash command. Returns error string if rejected, None if OK."""
+    # Block redirects and dangerous patterns anywhere in the command
+    if BLOCKED_PATTERNS.search(cmd):
+        return f"Blocked: command contains a disallowed operation. Read-only commands only."
+
+    # Parse the pipeline and check each segment's first token
+    # Split on pipes, semicolons, &&, ||
+    segments = re.split(r'\||\;|&&|\|\|', cmd)
+    for segment in segments:
+        segment = segment.strip()
+        if not segment:
+            continue
+        try:
+            tokens = shlex.split(segment)
+        except ValueError:
+            return f"Blocked: could not parse command."
+        if not tokens:
+            continue
+        binary = os.path.basename(tokens[0])
+        if binary not in ALLOWED_COMMANDS:
+            return f"Blocked: '{binary}' is not allowed. Use: {', '.join(sorted(ALLOWED_COMMANDS))}"
+
+    return None
 
 
 async def _run(cmd: str, cwd: str | None = None, timeout: int = 120) -> str:
@@ -30,53 +73,41 @@ async def _run(cmd: str, cwd: str | None = None, timeout: int = 120) -> str:
     return stdout.decode(errors="replace")
 
 
-async def read_file(path: str) -> str:
-    """Read file contents from the Pumpkin codebase."""
-    target = _resolve(path)
-    try:
-        with open(target) as f:
-            return f.read()
-    except FileNotFoundError:
-        return f"File not found: {path}"
-    except IsADirectoryError:
-        return f"Path is a directory: {path}. Use list_dir instead."
+def _truncate(result: str) -> str:
+    """Truncate result if it exceeds MAX_RESULT_CHARS."""
+    if len(result) <= MAX_RESULT_CHARS:
+        return result
+    return (
+        result[:MAX_RESULT_CHARS]
+        + f"\n\n[TRUNCATED — {len(result):,} chars, showing first {MAX_RESULT_CHARS:,}. "
+        f"Narrow your search or use head/tail/sed to read specific line ranges.]"
+    )
 
 
-async def list_dir(path: str) -> str:
-    """List directory contents."""
-    target = _resolve(path) if path else str(PUMPKIN_DIR)
-    try:
-        entries = sorted(os.listdir(target))
-        lines = []
-        for e in entries:
-            full = os.path.join(target, e)
-            suffix = "/" if os.path.isdir(full) else ""
-            lines.append(f"{e}{suffix}")
-        return "\n".join(lines) if lines else "(empty directory)"
-    except FileNotFoundError:
-        return f"Directory not found: {path}"
-
-
-async def search_code(pattern: str, path: str | None = None) -> str:
-    """Search codebase with ripgrep."""
-    target = _resolve(path) if path else str(PUMPKIN_DIR)
-    cmd = f"rg --no-heading --line-number --max-count 50 {_shell_quote(pattern)} {_shell_quote(target)}"
-    result = await _run(cmd)
-    return result if result.strip() else f"No matches for: {pattern}"
+async def run_bash(command: str) -> str:
+    """Run a validated bash command in the Pumpkin codebase directory."""
+    error = _validate_command(command)
+    if error:
+        return error
+    result = await _run(command)
+    return _truncate(result)
 
 
 async def write_file(path: str, content: str) -> str:
     """Write content to a file in the Pumpkin codebase."""
-    target = _resolve(path)
-    os.makedirs(os.path.dirname(target), exist_ok=True)
-    with open(target, "w") as f:
+    resolved = (PUMPKIN_DIR / path).resolve()
+    if not str(resolved).startswith(str(PUMPKIN_DIR.resolve())):
+        raise ValueError(f"Path escapes Pumpkin directory: {path}")
+    os.makedirs(os.path.dirname(resolved), exist_ok=True)
+    with open(resolved, "w") as f:
         f.write(content)
     return f"Wrote {len(content)} bytes to {path}"
 
 
 async def cargo_build() -> str:
     """Run cargo build and return output."""
-    return await _run("cargo build 2>&1", timeout=300)
+    result = await _run("cargo build 2>&1", timeout=300)
+    return _truncate(result)
 
 
 async def cargo_run() -> str:
@@ -91,7 +122,6 @@ async def cargo_run() -> str:
         stdout, _ = await asyncio.wait_for(proc.communicate(), timeout=10)
         return stdout.decode(errors="replace")
     except asyncio.TimeoutError:
-        # Server is still running — that's expected
         return "Server started (process still running). Ready for smoke testing."
 
 
@@ -104,7 +134,7 @@ async def server_kill() -> str:
 async def git_commit(message: str) -> str:
     """Stage all changes and commit."""
     await _run("git add -A")
-    return await _run(f"git commit -m {_shell_quote(message)}")
+    return await _run(f"git commit -m {shlex.quote(message)}")
 
 
 async def git_diff() -> str:
@@ -116,9 +146,5 @@ async def git_diff() -> str:
         parts.append(f"=== STAGED ===\n{staged}")
     if unstaged.strip():
         parts.append(f"=== UNSTAGED ===\n{unstaged}")
-    return "\n".join(parts) if parts else "No changes."
-
-
-def _shell_quote(s: str) -> str:
-    """Quote a string for safe shell use."""
-    return "'" + s.replace("'", "'\"'\"'") + "'"
+    result = "\n".join(parts) if parts else "No changes."
+    return _truncate(result)
