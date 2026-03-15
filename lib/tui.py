@@ -100,9 +100,24 @@ class WorkerPane(Vertical):
 class HarnessApp(App):
     """4-pane TUI for the self-healing agent harness."""
 
+    ACCENT_COLOR = "#333333"
+
     CSS = """
     Screen {
         background: #0f0f0f;
+    }
+
+    * {
+        scrollbar-color: #333333;
+        scrollbar-color-hover: #4a4a4a;
+        scrollbar-color-active: #8a8a8a;
+        scrollbar-background: #151515;
+        scrollbar-background-hover: #151515;
+        scrollbar-background-active: #151515;
+    }
+
+    *:focus {
+        border: solid #333333;
     }
 
     #main-grid {
