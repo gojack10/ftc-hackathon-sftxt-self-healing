@@ -70,7 +70,6 @@ async def run_probe(
     terminal = TerminalEvent(event_type="budget_exceeded", output="Max turns reached.")
     last_build_output = ""
     last_build_passed = False
-    total_tokens = 0
 
     for turn in range(WORK_MAX_TURNS):
         # Check kill signal
@@ -85,22 +84,21 @@ async def run_probe(
             max_tokens=70_000,
         )
         if resp.usage:
-            total_tokens += resp.usage.total_tokens
             await emit("tokens", {
                 "phase": "work",
                 "prompt_tokens": resp.usage.prompt_tokens,
                 "completion_tokens": resp.usage.completion_tokens,
-                "total_tokens": total_tokens,
+                "total_tokens": resp.usage.prompt_tokens,
             })
         choice = resp.choices[0]
         msg = choice.message
         messages.append(_serialize_message(msg))
 
-        # Enforce 50K hard cap from spec
-        if resp.usage and resp.usage.total_tokens > 50_000:
+        # Enforce 40K context cap — leave headroom for doc phase
+        if resp.usage and resp.usage.prompt_tokens > 40_000:
             terminal = TerminalEvent(
                 "budget_exceeded",
-                f"Token budget: {resp.usage.total_tokens}/50000. Forcing documentation.",
+                f"Context budget: {resp.usage.prompt_tokens}/40000 prompt tokens. Forcing documentation.",
             )
             break
 
@@ -160,12 +158,11 @@ async def run_probe(
             max_tokens=70_000,
         )
         if resp.usage:
-            total_tokens += resp.usage.total_tokens
             await emit("tokens", {
                 "phase": "document",
                 "prompt_tokens": resp.usage.prompt_tokens,
                 "completion_tokens": resp.usage.completion_tokens,
-                "total_tokens": total_tokens,
+                "total_tokens": resp.usage.prompt_tokens,
             })
         choice = resp.choices[0]
         msg = choice.message

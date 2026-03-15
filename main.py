@@ -36,7 +36,7 @@ async def overseer_event(event: str, data: dict) -> None:
             preview = data["result"][:120].replace("\n", " ")
             console.print(f"  [dim]  ← {preview}[/dim]")
         case "tokens":
-            console.print(f"  [dim]tokens: {data['total_tokens']} total ({data['prompt_tokens']}p + {data['completion_tokens']}c)[/dim]")
+            console.print(f"  [dim]context: {data['prompt_tokens']}p + {data['completion_tokens']}c[/dim]")
         case "briefing":
             console.print(Panel(data["content"][:600], title="[bold blue]Overseer Briefing[/bold blue]", border_style="blue"))
 
@@ -68,7 +68,7 @@ async def probe_event(event: str, data: dict) -> None:
             color = "green" if "pass" in et else "red" if "fail" in et else "yellow"
             console.print(f"\n[bold {color}]TERMINAL: {et}[/bold {color}]")
         case "tokens":
-            console.print(f"  [dim]tokens: {data['total_tokens']} total ({data['prompt_tokens']}p + {data['completion_tokens']}c)[/dim]")
+            console.print(f"  [dim]context: {data['prompt_tokens']}p + {data['completion_tokens']}c[/dim]")
         case "done":
             nid = data.get("probe_node_id") or "unknown"
             console.print(f"  [dim]Documented as node {nid[:8]}…[/dim]")

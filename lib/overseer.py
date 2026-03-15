@@ -38,8 +38,6 @@ async def run_overseer(
         if on_event:
             await on_event(event, data)
 
-    total_tokens = 0
-
     for _ in range(MAX_TURNS):
         resp = await llm.chat.completions.create(
             model=model,
@@ -48,12 +46,11 @@ async def run_overseer(
             max_tokens=70_000,
         )
         if resp.usage:
-            total_tokens += resp.usage.total_tokens
             await emit("tokens", {
                 "phase": "overseer",
                 "prompt_tokens": resp.usage.prompt_tokens,
                 "completion_tokens": resp.usage.completion_tokens,
-                "total_tokens": total_tokens,
+                "total_tokens": resp.usage.prompt_tokens,
             })
         choice = resp.choices[0]
         msg = choice.message
@@ -93,12 +90,11 @@ async def run_overseer(
     )
     resp = await llm.chat.completions.create(model=model, messages=messages, max_tokens=70_000)
     if resp.usage:
-        total_tokens += resp.usage.total_tokens
         await emit("tokens", {
             "phase": "overseer",
             "prompt_tokens": resp.usage.prompt_tokens,
             "completion_tokens": resp.usage.completion_tokens,
-            "total_tokens": total_tokens,
+            "total_tokens": resp.usage.prompt_tokens,
         })
     briefing = resp.choices[0].message.content or ""
     await emit("briefing", {"content": briefing})

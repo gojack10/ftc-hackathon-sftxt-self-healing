@@ -41,14 +41,14 @@ LOGO = """\
 LOGO_COLLAPSED = "SIFTTEXT — SELF-HEALING AGENT"
 
 # Design tokens
-C_BLUE = "#5a8cc7"
-C_GREEN = "#6b9b7a"
-C_AMBER = "#b8853d"
-C_RED = "#b85450"
-C_PURPLE = "#7a5a8b"
-C_GRAY = "#4a4a4a"
-C_BODY = "#d0d0d0"
-C_MUTED = "#8a8a8a"
+C_BLUE = "#ffffff"
+C_GREEN = "#ffffff"
+C_AMBER = "#ffffff"
+C_RED = "#ffffff"
+C_PURPLE = "#ffffff"
+C_GRAY = "#ffffff"
+C_BODY = "#ffffff"
+C_MUTED = "#ffffff"
 C_PRIMARY = "#ffffff"
 
 
@@ -127,7 +127,7 @@ class ToolPane(Vertical):
 class WorkerPane(Vertical):
     """Bottom-right: probe agent stream + input (/kill, smoke test)."""
 
-    PROBE_BUDGET = 50_000
+    PROBE_BUDGET = 40_000
 
     def compose(self) -> ComposeResult:
         yield PaneHeader("PROBE — IDLE", id="worker-header")
@@ -189,7 +189,7 @@ class HarnessApp(App):
     }
 
     #logo {
-        color: #5a8cc7;
+        color: #ffffff;
         height: auto;
         max-height: 11;
     }
@@ -236,6 +236,8 @@ class HarnessApp(App):
         self._ruled_out_count = 0
         self._warning_count = 0
         self._resolved_count = 0
+        self._total_prompt_tokens = 0
+        self._total_completion_tokens = 0
 
     def compose(self) -> ComposeResult:
         with Horizontal(id="main-grid"):
@@ -382,6 +384,9 @@ class HarnessApp(App):
                 self.query_one("#overseer-tokens", TokenBar).set_tokens(
                     data["total_tokens"]
                 )
+                self._total_prompt_tokens += data["prompt_tokens"]
+                self._total_completion_tokens += data["completion_tokens"]
+                self._update_stats()
             case "briefing":
                 # Reasoning above already dimmed via tool_call/result styling.
                 # Briefing content stays bright.
@@ -465,6 +470,9 @@ class HarnessApp(App):
                 self.query_one("#worker-tokens", TokenBar).set_tokens(
                     data["total_tokens"]
                 )
+                self._total_prompt_tokens += data["prompt_tokens"]
+                self._total_completion_tokens += data["completion_tokens"]
+                self._update_stats()
 
             case "done":
                 nid = data.get("probe_node_id") or "unknown"
@@ -541,11 +549,13 @@ class HarnessApp(App):
             await sifttext.close()
 
     def _update_stats(self) -> None:
+        total_io = self._total_prompt_tokens + self._total_completion_tokens
         self.query_one("#tree-stats", Static).update(
             f"{self._probe_count} probes — "
             f"{self._ruled_out_count} ruled_out — "
             f"{self._warning_count} warn — "
-            f"{self._resolved_count} ✓"
+            f"{self._resolved_count} ✓ — "
+            f"{total_io:,}tok ({self._total_prompt_tokens:,}in {self._total_completion_tokens:,}out)"
         )
 
 
