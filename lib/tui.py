@@ -1,0 +1,489 @@
+"""TUI shell — 4-pane Textual interface for the self-healing agent harness.
+
+Implements tasks #12-14 from the Implementation Roadmap:
+  - 4-pane grid layout (tree, overseer, tools, worker)
+  - Design tokens (backgrounds, text, status colors)
+  - Phase transitions (pane-local status updates, color cascade)
+"""
+
+from __future__ import annotations
+
+import asyncio
+
+from rich.text import Text
+from textual.app import App, ComposeResult
+from textual.containers import Horizontal, Vertical
+from textual.widgets import Static, RichLog, Input
+
+from lib.config import BUG_ROOT_NODE_ID, BUG_TREE_ID
+from lib.llm import get_chutes_client
+from lib.overseer import run_overseer
+from lib.probe import ProbeResult, run_probe
+from lib.sifttext import SiftTextClient
+
+# ── Constants ────────────────────────────────────────────────────────────────
+
+MODEL = "openai/gpt-oss-120b-TEE"
+MAX_PROBES = 0  # 0 = unlimited
+
+LOGO = """\
+╔═══════════════════════════════════════════════╗
+║                                               ║
+║   ███████ ██ ███████ ████████                 ║
+║   ██      ██ ██         ██                    ║
+║   ███████ ██ █████      ██    SELF─HEALING    ║
+║        ██ ██ ██         ██    AGENT HARNESS   ║
+║   ███████ ██ ██         ██                    ║
+║                                               ║
+╚═══════════════════════════════════════════════╝"""
+
+LOGO_COLLAPSED = "SIFTTEXT — SELF-HEALING AGENT"
+
+# Design tokens
+C_BLUE = "#5a8cc7"
+C_GREEN = "#6b9b7a"
+C_AMBER = "#b8853d"
+C_RED = "#b85450"
+C_PURPLE = "#7a5a8b"
+C_GRAY = "#4a4a4a"
+C_BODY = "#d0d0d0"
+C_MUTED = "#8a8a8a"
+C_PRIMARY = "#ffffff"
+
+
+# ── Pane Widgets ─────────────────────────────────────────────────────────────
+
+
+class PaneHeader(Static):
+    """Elevated status line at the top of a pane."""
+
+
+class TreePane(Vertical):
+    """Top-left: collapsing logo, bug tree outline, stats pinned at bottom."""
+
+    def compose(self) -> ComposeResult:
+        yield Static(LOGO, id="logo")
+        yield RichLog(id="tree-log", wrap=True, markup=True)
+        yield Static(
+            "0 probes — 0 ruled_out — 0 warn — 0 ✓", id="tree-stats"
+        )
+
+
+class OverseerPane(Vertical):
+    """Top-right: overseer reasoning (dims) + context package (bright)."""
+
+    def compose(self) -> ComposeResult:
+        yield PaneHeader("OVERSEER — WAITING", id="overseer-header")
+        yield RichLog(id="overseer-log", wrap=True, markup=True)
+
+
+class ToolPane(Vertical):
+    """Bottom-left: tool call cards, build fail/pass cards."""
+
+    def compose(self) -> ComposeResult:
+        yield PaneHeader("TOOLS", id="tool-header")
+        yield RichLog(id="tool-log", wrap=True, markup=True)
+
+
+class WorkerPane(Vertical):
+    """Bottom-right: probe agent stream + input (/kill, smoke test)."""
+
+    def compose(self) -> ComposeResult:
+        yield PaneHeader("PROBE — IDLE", id="worker-header")
+        yield RichLog(id="worker-log", wrap=True, markup=True)
+        yield Input(placeholder="/kill", id="worker-input")
+
+
+# ── Main App ─────────────────────────────────────────────────────────────────
+
+
+class HarnessApp(App):
+    """4-pane TUI for the self-healing agent harness."""
+
+    CSS = """
+    Screen {
+        background: #0f0f0f;
+    }
+
+    #main-grid {
+        width: 100%;
+        height: 100%;
+    }
+
+    #left-col, #right-col {
+        width: 1fr;
+        height: 100%;
+    }
+
+    TreePane, OverseerPane, ToolPane, WorkerPane {
+        height: 1fr;
+        background: #151515;
+        border: solid #333333;
+        padding: 0 1;
+    }
+
+    PaneHeader {
+        height: 1;
+        background: #1e1e1e;
+        color: #ffffff;
+        text-style: bold;
+        padding: 0 1;
+        width: 100%;
+    }
+
+    #logo {
+        color: #5a8cc7;
+        height: auto;
+        max-height: 11;
+    }
+
+    #tree-log {
+        height: 1fr;
+        color: #d0d0d0;
+    }
+
+    #tree-stats {
+        height: 1;
+        background: #1e1e1e;
+        color: #8a8a8a;
+        padding: 0 1;
+        dock: bottom;
+    }
+
+    #overseer-log, #tool-log, #worker-log {
+        height: 1fr;
+        color: #d0d0d0;
+    }
+
+    #worker-input {
+        dock: bottom;
+        background: #1e1e1e;
+        color: #ffffff;
+    }
+    """
+
+    BINDINGS = [("ctrl+q", "quit", "Quit")]
+
+    def __init__(self, model: str = MODEL, max_probes: int = MAX_PROBES):
+        super().__init__()
+        self.model = model
+        self.max_probes = max_probes
+        self._kill_event: asyncio.Event | None = None
+        self._probe_count = 0
+        self._ruled_out_count = 0
+        self._warning_count = 0
+        self._resolved_count = 0
+
+    def compose(self) -> ComposeResult:
+        with Horizontal(id="main-grid"):
+            with Vertical(id="left-col"):
+                yield TreePane()
+                yield ToolPane()
+            with Vertical(id="right-col"):
+                yield OverseerPane()
+                yield WorkerPane()
+
+    def on_mount(self) -> None:
+        self.query_one("#worker-input", Input).focus()
+        self.run_worker(self._run_harness(), exclusive=True)
+
+    # ── Input handling ───────────────────────────────────────────────────
+
+    def on_input_submitted(self, event: Input.Submitted) -> None:
+        cmd = event.value.strip()
+        event.input.value = ""
+        if not cmd:
+            return
+
+        wlog = self.query_one("#worker-log", RichLog)
+
+        if cmd == "/kill":
+            if self._kill_event:
+                self._kill_event.set()
+                wlog.write(Text("/kill — stopping probe", style=f"bold {C_AMBER}"))
+        elif cmd == "/tree":
+            self.run_worker(self._cmd_refresh_tree())
+        else:
+            # Freeform input (smoke test observations, etc.)
+            wlog.write(Text(f"operator: {cmd}", style=C_BODY))
+
+    # ── Harness loop ─────────────────────────────────────────────────────
+
+    async def _run_harness(self) -> None:
+        wlog = self.query_one("#worker-log", RichLog)
+
+        if not BUG_TREE_ID or not BUG_ROOT_NODE_ID:
+            wlog.write(
+                Text("Set BUG_TREE_ID and BUG_ROOT_NODE_ID in .env", style=f"bold {C_RED}")
+            )
+            return
+
+        llm = get_chutes_client()
+        sifttext = SiftTextClient(tree_scope=BUG_TREE_ID)
+
+        try:
+            await self._refresh_tree(sifttext)
+
+            probe_num = 0
+            while self.max_probes == 0 or probe_num < self.max_probes:
+                probe_num += 1
+                self._probe_count = probe_num
+
+                # Collapse logo after first probe starts
+                if probe_num == 1:
+                    self.query_one("#logo", Static).update(
+                        Text(LOGO_COLLAPSED, style=f"bold {C_BLUE}")
+                    )
+
+                # ── Overseer ──────────────────────────────────────────
+                self._set_header("overseer-header", "OVERSEER — ROUTING", C_PURPLE)
+                self.query_one("#overseer-log", RichLog).clear()
+
+                briefing = await run_overseer(
+                    llm=llm,
+                    model=self.model,
+                    sifttext=sifttext,
+                    tree_id=BUG_TREE_ID,
+                    on_event=self._ev_overseer,
+                )
+
+                if not briefing.strip():
+                    self.query_one("#overseer-log", RichLog).write(
+                        Text("Empty briefing — retrying", style=f"bold {C_AMBER}")
+                    )
+                    continue
+
+                self._set_header("overseer-header", "OVERSEER — WATCHING", C_PURPLE)
+
+                # ── Probe ─────────────────────────────────────────────
+                kill_event = asyncio.Event()
+                self._kill_event = kill_event
+
+                self._set_header("worker-header", f"PROBE {probe_num} — WORK", C_BLUE)
+                wlog.clear()
+                self.query_one("#tool-log", RichLog).clear()
+
+                result: ProbeResult = await run_probe(
+                    llm=llm,
+                    model=self.model,
+                    sifttext=sifttext,
+                    context=briefing,
+                    parent_id=BUG_ROOT_NODE_ID,
+                    probe_number=probe_num,
+                    kill_event=kill_event,
+                    on_event=self._ev_probe,
+                )
+
+                self._kill_event = None
+
+                # Refresh tree + show receipt
+                await self._refresh_tree(sifttext)
+                self._write_receipt(probe_num, result)
+
+                if result.terminal_event.event_type == "build_pass":
+                    self._set_header(
+                        "worker-header", f"PROBE {probe_num} — BUILD PASSED", C_GREEN
+                    )
+
+            wlog.write(
+                Text(f"Reached max probes ({self.max_probes})", style=f"bold {C_AMBER}")
+            )
+
+        except Exception as exc:
+            wlog.write(Text(f"Error: {exc}", style=f"bold {C_RED}"))
+
+        finally:
+            await sifttext.close()
+
+    # ── Event callbacks ──────────────────────────────────────────────────
+
+    async def _ev_overseer(self, event: str, data: dict) -> None:
+        log = self.query_one("#overseer-log", RichLog)
+
+        match event:
+            case "tool_call":
+                log.write(
+                    Text(f"→ {data['name']}({_short_args(data['args'])})", style=C_MUTED)
+                )
+            case "tool_result":
+                preview = data["result"][:120].replace("\n", " ")
+                log.write(Text(f"  ← {preview}", style=C_MUTED))
+            case "briefing":
+                # Reasoning above already dimmed via tool_call/result styling.
+                # Briefing content stays bright.
+                log.write(Text("─" * 40, style=C_MUTED))
+                for line in data["content"].split("\n"):
+                    is_heading = any(
+                        kw in line.upper()
+                        for kw in ("ASSIGNMENT", "STARTING", "CONTEXT", "RULED", "WARN")
+                    )
+                    style = f"bold {C_BODY}" if is_heading else C_BODY
+                    log.write(Text(line, style=style))
+                log.write(Text(""))
+                log.write(Text("Watching for result…", style=C_MUTED))
+
+    async def _ev_probe(self, event: str, data: dict) -> None:
+        wlog = self.query_one("#worker-log", RichLog)
+        tlog = self.query_one("#tool-log", RichLog)
+
+        match event:
+            case "phase":
+                phase = data["phase"]
+                color = C_BLUE if phase == "work" else C_AMBER
+                wlog.write(Text(f"── {phase.upper()} ──", style=f"bold {color}"))
+                if phase == "document":
+                    self._set_header(
+                        "worker-header",
+                        f"PROBE {self._probe_count} — DOCUMENT",
+                        C_AMBER,
+                    )
+
+            case "tool_call":
+                name = data["name"]
+                self._set_header("tool-header", f"→ {name}", C_PRIMARY)
+                tlog.write(
+                    Text(f"→ {name}({_short_args(data['args'])})", style=C_BODY)
+                )
+                # Increment stats from documentation tool calls
+                if name == "add_ruled_out":
+                    self._ruled_out_count += 1
+                    self._update_stats()
+                elif name == "add_warning":
+                    self._warning_count += 1
+                    self._update_stats()
+                elif name == "mark_resolved":
+                    self._resolved_count += 1
+                    self._update_stats()
+
+            case "tool_result":
+                name = data["name"]
+                result = data["result"]
+                if name == "cargo_build":
+                    passed = not any(
+                        err in result.lower()
+                        for err in ("error[", "could not compile")
+                    )
+                    self._write_build_card(name, result, passed)
+                else:
+                    preview = result[:120].replace("\n", " ")
+                    tlog.write(Text(f"  ← {preview}", style=C_MUTED))
+
+            case "assistant":
+                if data.get("content"):
+                    wlog.write(Text(data["content"], style=C_BODY))
+
+            case "terminal":
+                et = data["event_type"]
+                color = (
+                    C_GREEN if "pass" in et
+                    else C_RED if "fail" in et
+                    else C_AMBER
+                )
+                wlog.write(Text(f"\nTERMINAL: {et}", style=f"bold {color}"))
+                self._set_header(
+                    "worker-header",
+                    f"PROBE {self._probe_count} — {et.upper()}",
+                    color,
+                )
+
+            case "done":
+                nid = data.get("probe_node_id") or "unknown"
+                wlog.write(Text(f"Documented → {nid[:8]}…", style=C_MUTED))
+
+    # ── UI helpers ───────────────────────────────────────────────────────
+
+    def _set_header(self, widget_id: str, text: str, color: str) -> None:
+        self.query_one(f"#{widget_id}", PaneHeader).update(
+            Text(text, style=f"bold {color}")
+        )
+
+    def _write_build_card(self, name: str, output: str, passed: bool) -> None:
+        """Box-drawing card for build results. Red border on fail."""
+        tlog = self.query_one("#tool-log", RichLog)
+        label = "BUILD PASS" if passed else "BUILD FAIL"
+        c = C_GREEN if passed else C_RED
+
+        lines = output.strip().split("\n")[:8]
+        w = min(max((len(l) for l in lines), default=30), 50)
+
+        top = f"┌── {name} {'─' * max(1, w - len(name) - 6)} {label} ──┐"
+        bot = f"└{'─' * (len(top) - 2)}┘"
+
+        tlog.write(Text(top, style=f"bold {c}"))
+        for line in lines:
+            tlog.write(Text(f"│ {line[:w]}", style=c))
+        tlog.write(Text(bot, style=f"bold {c}"))
+
+    def _write_receipt(self, probe_num: int, result: ProbeResult) -> None:
+        """Post-probe receipt — stays visible during overseer routing."""
+        wlog = self.query_one("#worker-log", RichLog)
+        et = result.terminal_event.event_type
+        nid = result.probe_node_id or "unknown"
+
+        wlog.write(Text(""))
+        wlog.write(Text(f"PROBE {probe_num} — COMPLETE", style=f"bold {C_PRIMARY}"))
+        wlog.write(Text("─" * 40, style=C_MUTED))
+        wlog.write(Text(f"Terminal: {et}", style=C_BODY))
+        wlog.write(Text(f"Node: {nid[:8]}…", style=C_BODY))
+        wlog.write(Text("─" * 40, style=C_MUTED))
+
+    async def _refresh_tree(self, sifttext: SiftTextClient) -> None:
+        """Reload tree outline from SiftText and update the display."""
+        try:
+            outline = await sifttext.get_outline(BUG_TREE_ID)
+            tlog = self.query_one("#tree-log", RichLog)
+            tlog.clear()
+
+            for line in str(outline).split("\n"):
+                color = C_BODY
+                if "[✓]" in line:
+                    color = C_GREEN
+                elif "[~]" in line:
+                    color = C_BLUE
+                elif "[x]" in line:
+                    color = C_GRAY
+                elif "[/]" in line:
+                    color = C_AMBER
+                elif "[ ]" in line:
+                    color = C_MUTED
+                tlog.write(Text(line, style=color))
+
+            self._update_stats()
+        except Exception:
+            pass  # tree refresh is best-effort
+
+    async def _cmd_refresh_tree(self) -> None:
+        """Manual /tree command — creates a temporary client."""
+        sifttext = SiftTextClient(tree_scope=BUG_TREE_ID)
+        try:
+            await self._refresh_tree(sifttext)
+        finally:
+            await sifttext.close()
+
+    def _update_stats(self) -> None:
+        self.query_one("#tree-stats", Static).update(
+            f"{self._probe_count} probes — "
+            f"{self._ruled_out_count} ruled_out — "
+            f"{self._warning_count} warn — "
+            f"{self._resolved_count} ✓"
+        )
+
+
+# ── Utilities ────────────────────────────────────────────────────────────────
+
+
+def _short_args(args: dict) -> str:
+    """Compact repr of tool args for display."""
+    parts = []
+    for k, v in args.items():
+        s = str(v)
+        if len(s) > 40:
+            s = s[:37] + "…"
+        parts.append(f"{k}={s}")
+    return ", ".join(parts)
+
+
+def run_tui(model: str = MODEL, max_probes: int = MAX_PROBES) -> None:
+    """Launch the TUI."""
+    app = HarnessApp(model=model, max_probes=max_probes)
+    app.run()

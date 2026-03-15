@@ -16,8 +16,8 @@ from lib.sifttext import SiftTextClient
 console = Console()
 
 # Model used for all agents — same model every probe
-MODEL = "deepseek/deepseek-chat"
-MAX_PROBES = 10
+MODEL = "openai/gpt-oss-120b-TEE"
+MAX_PROBES = 0  # 0 = unlimited
 
 
 async def overseer_event(event: str, data: dict) -> None:
@@ -89,7 +89,9 @@ async def harness() -> None:
     sifttext = SiftTextClient(tree_scope=BUG_TREE_ID)
 
     try:
-        for probe_num in range(1, MAX_PROBES + 1):
+        probe_num = 0
+        while True:
+            probe_num += 1
             console.rule(f"[bold purple]Probe {probe_num}[/bold purple]")
 
             # --- Overseer phase ---
@@ -131,14 +133,16 @@ async def harness() -> None:
 
             console.print(f"\n[dim]Probe {probe_num} complete. Cycling to overseer…[/dim]\n")
 
-        console.print(f"[yellow]Reached max probes ({MAX_PROBES}). Stopping.[/yellow]")
-
     finally:
         await sifttext.close()
 
 
 def main() -> None:
-    asyncio.run(harness())
+    if "--tui" in sys.argv:
+        from lib.tui import run_tui
+        run_tui()
+    else:
+        asyncio.run(harness())
 
 
 if __name__ == "__main__":
