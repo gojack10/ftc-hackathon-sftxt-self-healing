@@ -29,7 +29,7 @@ _MODELS_TOML = Path(__file__).parent.parent / "models.toml"
 
 @dataclass(frozen=True)
 class RoleConfig:
-    """Resolved configuration for a pipeline role (overseer/probe)."""
+    """Resolved configuration for a pipeline role (probe)."""
     url: str
     api_key: str
     model: str
@@ -38,7 +38,7 @@ class RoleConfig:
 def load_models_config() -> dict[str, RoleConfig]:
     """Load models.toml and resolve each pipeline role to a RoleConfig.
 
-    Returns a dict keyed by role name (e.g. "overseer", "probe").
+    Returns a dict keyed by role name (e.g. "probe").
     """
     if not _MODELS_TOML.exists():
         raise SystemExit(
@@ -85,7 +85,7 @@ def load_prompt(name: str) -> str:
     """Load a prompt file from the prompts/ directory.
 
     Args:
-        name: Prompt filename without extension (e.g., "overseer")
+        name: Prompt filename without extension (e.g., "probe_work")
 
     Returns the prompt text, or raises FileNotFoundError.
     """

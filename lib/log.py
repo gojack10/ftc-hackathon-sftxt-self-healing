@@ -36,7 +36,7 @@ def log_event(source: str, event: str, data: dict) -> None:
     """Log a structured harness event to the log file.
 
     Args:
-        source: "overseer", "probe", or "harness"
+        source: "probe" or "harness"
         event: event type (tool_call, tool_result, phase, tokens, etc.)
         data: event payload
     """

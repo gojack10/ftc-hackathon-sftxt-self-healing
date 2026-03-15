@@ -1,4 +1,4 @@
-"""Harness main loop — overseer → probe → document → repeat."""
+"""Harness main loop — probe → document → repeat."""
 
 import asyncio
 import os
@@ -12,28 +12,12 @@ from rich.panel import Panel
 from lib.config import BUG_ROOT_NODE_ID, BUG_TREE_ID
 from lib.llm import get_client, get_model
 from lib.log import log_event, log_info
-from lib.overseer import run_overseer
 from lib.probe import ProbeResult, run_probe
 from lib.sifttext import SiftTextClient
 
 PIDFILE = Path(__file__).parent / "logs" / "harness.pid"
 
 console = Console()
-
-
-async def overseer_event(event: str, data: dict) -> None:
-    """Headless console output for overseer events."""
-    log_event("overseer", event, data)
-    match event:
-        case "tool_call":
-            console.print(f"  [dim]overseer → {data['name']}({_short_args(data['args'])})[/dim]")
-        case "tool_result":
-            preview = data["result"][:120].replace("\n", " ")
-            console.print(f"  [dim]  ← {preview}[/dim]")
-        case "tokens":
-            console.print(f"  [dim]context: {data['prompt_tokens']}p + {data['completion_tokens']}c[/dim]")
-        case "briefing":
-            console.print(Panel(data["content"][:600], title="[bold blue]Overseer Briefing[/bold blue]", border_style="blue"))
 
 
 async def probe_event(event: str, data: dict) -> None:
@@ -82,7 +66,7 @@ def _short_args(args: dict) -> str:
 
 
 async def harness() -> None:
-    """Main loop: overseer → probe → document → repeat until resolved."""
+    """Main loop: probe → document → repeat until resolved."""
     if not BUG_TREE_ID or not BUG_ROOT_NODE_ID:
         console.print("[red]Set BUG_TREE_ID and BUG_ROOT_NODE_ID in .env[/red]")
         sys.exit(1)
@@ -107,45 +91,28 @@ async def harness() -> None:
     loop.add_signal_handler(signal.SIGTERM, stop.set)
     loop.add_signal_handler(signal.SIGINT, _kill_group)
 
-    overseer_model = get_model("overseer")
     probe_model = get_model("probe")
 
     console.print(Panel(
         f"Tree: {BUG_TREE_ID}\nRoot: {BUG_ROOT_NODE_ID}\n"
-        f"Overseer: {overseer_model}\nProbe: {probe_model}",
+        f"Probe: {probe_model}",
         title="[bold]FtC Agent Harness[/bold]",
         border_style="bright_white",
     ))
-    log_info("harness", f"started pid={os.getpid()} tree={BUG_TREE_ID} root={BUG_ROOT_NODE_ID} overseer={overseer_model} probe={probe_model}")
+    log_info("harness", f"started pid={os.getpid()} tree={BUG_TREE_ID} root={BUG_ROOT_NODE_ID} probe={probe_model}")
 
-    overseer_llm = get_client("overseer")
     probe_llm = get_client("probe")
     sifttext = SiftTextClient(tree_scope=BUG_TREE_ID)
 
     try:
         while not stop.is_set():
-            # --- Overseer phase ---
-            console.print("\n[bold purple]Overseer analyzing tree…[/bold purple]")
-            briefing = await run_overseer(
-                llm=overseer_llm,
-                model=overseer_model,
-                sifttext=sifttext,
-                tree_id=BUG_TREE_ID,
-                on_event=overseer_event,
-            )
-
-            if not briefing.strip():
-                log_info("harness", "empty briefing — retrying")
-                console.print("[yellow]Overseer returned empty briefing. Retrying…[/yellow]")
-                continue
-
             # --- Probe phase ---
             console.print(f"\n[bold cyan]Launching probe…[/bold cyan]")
             result: ProbeResult = await run_probe(
                 llm=probe_llm,
                 model=probe_model,
                 sifttext=sifttext,
-                context=briefing,
+                context="",
                 parent_id=BUG_ROOT_NODE_ID,
                 kill_event=stop,
                 on_event=probe_event,
@@ -159,7 +126,7 @@ async def harness() -> None:
                     f"Smoke test the server, then check the tree.[/bold green]"
                 )
 
-            console.print(f"\n[dim]Probe complete. Cycling to overseer…[/dim]\n")
+            console.print(f"\n[dim]Probe complete. Cycling…[/dim]\n")
 
         if stop.is_set():
             log_info("harness", "stopped by signal")

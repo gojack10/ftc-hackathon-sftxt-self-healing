@@ -9,7 +9,7 @@ import re
 
 from lib import codebase
 from lib.sifttext import SiftTextClient
-from lib.tools import CODEBASE_TOOLS, DOCUMENTATION_TOOLS, OVERSEER_TOOLS
+from lib.tools import CODEBASE_TOOLS, DOCUMENTATION_TOOLS
 
 
 def _tool_schema(name: str, tool_list: list[dict]) -> str:
@@ -64,7 +64,7 @@ async def _execute_documentation_tool_inner(
                         f"Node name must start with 'Probe N: ' "
                         f"(e.g. 'Probe 4: NBT serialization fix'). "
                         f"Got: '{node_name}'. "
-                        f"Check the overseer briefing for your probe number."
+                        f"Check the briefing for your probe number."
                     )
                 })
             crystallization = (args.get("crystallization") or "").strip()
@@ -108,41 +108,6 @@ async def _execute_documentation_tool_inner(
                     f"Available tools in this phase: {', '.join(available)}. "
                     f"If you need bash/create_file/replace_in_file, those are only "
                     f"available during the WORK phase (which has ended)."
-                )
-            })
-
-
-async def execute_overseer_tool(
-    client: SiftTextClient, tree_id: str, name: str, args: dict
-) -> str:
-    """Dispatch overseer-phase tool calls to SiftTextClient read methods.
-
-    tree_id is injected by the harness — the overseer prompt doesn't know it.
-    """
-    try:
-        return await _execute_overseer_tool_inner(client, tree_id, name, args)
-    except (KeyError, TypeError) as e:
-        return _tool_error(name, args, e, OVERSEER_TOOLS)
-
-
-async def _execute_overseer_tool_inner(
-    client: SiftTextClient, tree_id: str, name: str, args: dict
-) -> str:
-    match name:
-        case "get_outline":
-            return await client.get_outline(
-                tree_id=tree_id, node_id=args.get("node_id")
-            )
-        case "read_node":
-            return await client.get_node(node_id=args["node_id"])
-        case "search_tree":
-            return await client.search(query=args["query"], tree_id=tree_id)
-        case _:
-            available = [t["function"]["name"] for t in OVERSEER_TOOLS]
-            return json.dumps({
-                "error": (
-                    f"Unknown overseer tool: '{name}'. "
-                    f"Available tools: {', '.join(available)}."
                 )
             })
 

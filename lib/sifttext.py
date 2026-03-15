@@ -130,7 +130,7 @@ class SiftTextClient:
             return content[0]["text"]
         return json.dumps(data)
 
-    # --- Read tools (overseer) ---
+    # --- Read tools ---
 
     async def get_outline(
         self, tree_id: str, max_depth: int | None = None, node_id: str | None = None

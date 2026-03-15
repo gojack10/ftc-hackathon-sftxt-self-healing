@@ -1,7 +1,7 @@
-"""TUI shell — 4-pane Textual interface for the self-healing agent harness.
+"""TUI shell — 3-pane Textual interface for the self-healing agent harness.
 
 Implements tasks #12-14 from the Implementation Roadmap:
-  - 4-pane grid layout (tree, overseer, tools, worker)
+  - 3-pane grid layout (tree, tools, worker)
   - Design tokens (backgrounds, text, status colors)
   - Phase transitions (pane-local status updates, color cascade)
 """
@@ -18,7 +18,6 @@ from textual.widgets import Static, RichLog, Input
 from lib.config import BUG_ROOT_NODE_ID, BUG_TREE_ID
 from lib.llm import get_client, get_model
 from lib.log import log_event, log_info
-from lib.overseer import run_overseer
 from lib.probe import ProbeResult, _build_passed, run_probe
 from lib.sifttext import SiftTextClient
 
@@ -104,18 +103,6 @@ class TokenBar(Static):
             self.update(Text(f"tokens: {self._used:,}", style=C_WHITE))
 
 
-class OverseerPane(Vertical):
-    """Top-right: overseer reasoning (dims) + context package (bright)."""
-
-    can_focus = False
-    can_focus_children = False
-
-    def compose(self) -> ComposeResult:
-        yield PaneHeader("OVERSEER — WAITING", id="overseer-header")
-        yield RichLog(id="overseer-log", wrap=True, markup=True)
-        yield TokenBar(budget=50_000, id="overseer-tokens")
-
-
 class ToolPane(Vertical):
     """Bottom-left: tool call cards, build fail/pass cards."""
 
@@ -169,10 +156,10 @@ class HarnessApp(App):
     }
 
     /* Non-interactive panes keep their static border, no focus change */
-    TreePane, OverseerPane {
+    TreePane {
         border: solid #ffffff;
     }
-    TreePane:focus-within, OverseerPane:focus-within {
+    TreePane:focus-within {
         border: solid #ffffff;
     }
 
@@ -186,7 +173,7 @@ class HarnessApp(App):
         height: 100%;
     }
 
-    TreePane, OverseerPane, ToolPane, WorkerPane {
+    TreePane, ToolPane, WorkerPane {
         height: 1fr;
         background: #000000;
         border: solid #ffffff;
@@ -264,7 +251,6 @@ class HarnessApp(App):
                 yield TreePane()
                 yield ToolPane()
             with Vertical(id="right-col"):
-                yield OverseerPane()
                 yield WorkerPane()
 
     def on_mount(self) -> None:
@@ -302,12 +288,10 @@ class HarnessApp(App):
             )
             return
 
-        overseer_llm = get_client("overseer")
         probe_llm = get_client("probe")
-        overseer_model = get_model("overseer")
         probe_model = get_model("probe")
         sifttext = SiftTextClient(tree_scope=BUG_TREE_ID)
-        log_info("harness", f"started (tui) tree={BUG_TREE_ID} root={BUG_ROOT_NODE_ID} overseer={overseer_model} probe={probe_model}")
+        log_info("harness", f"started (tui) tree={BUG_TREE_ID} root={BUG_ROOT_NODE_ID} probe={probe_model}")
 
         try:
             await self._refresh_tree(sifttext)
@@ -324,27 +308,6 @@ class HarnessApp(App):
                         Text(LOGO_COLLAPSED, style=f"bold {C_WHITE}")
                     )
 
-                # ── Overseer ──────────────────────────────────────────
-                self._set_header("overseer-header", "OVERSEER — ROUTING", C_WHITE)
-                self.query_one("#overseer-log", RichLog).clear()
-
-                briefing = await run_overseer(
-                    llm=overseer_llm,
-                    model=overseer_model,
-                    sifttext=sifttext,
-                    tree_id=BUG_TREE_ID,
-                    on_event=self._ev_overseer,
-                )
-
-                if not briefing.strip():
-                    log_info("harness", "empty briefing — retrying")
-                    self.query_one("#overseer-log", RichLog).write(
-                        Text("Empty briefing — retrying", style=f"bold {C_AMBER}")
-                    )
-                    continue
-
-                self._set_header("overseer-header", "OVERSEER — WATCHING", C_WHITE)
-
                 # ── Probe ─────────────────────────────────────────────
                 kill_event = asyncio.Event()
                 self._kill_event = kill_event
@@ -353,13 +316,12 @@ class HarnessApp(App):
                 wlog.clear()
                 self.query_one("#tool-log", RichLog).clear()
                 self.query_one("#worker-tokens", TokenBar).set_tokens(0)
-                self.query_one("#overseer-tokens", TokenBar).set_tokens(0)
 
                 result: ProbeResult = await run_probe(
                     llm=probe_llm,
                     model=probe_model,
                     sifttext=sifttext,
-                    context=briefing,
+                    context="",
                     parent_id=BUG_ROOT_NODE_ID,
                     kill_event=kill_event,
                     on_event=self._ev_probe,
@@ -388,41 +350,6 @@ class HarnessApp(App):
             await sifttext.close()
 
     # ── Event callbacks ──────────────────────────────────────────────────
-
-    async def _ev_overseer(self, event: str, data: dict) -> None:
-        log_event("overseer", event, data)
-        log = self.query_one("#overseer-log", RichLog)
-
-        match event:
-            case "tool_call":
-                log.write(
-                    Text(f"-> {data['name']}({_short_args(data['args'])})", style=C_WHITE)
-                )
-            case "tool_result":
-                preview = data["result"][:120].replace("\n", " ")
-                log.write(Text(f"  <- {preview}", style=C_WHITE))
-            case "tokens":
-                self.query_one("#overseer-tokens", TokenBar).set_tokens(
-                    data["total_tokens"]
-                )
-                self._total_prompt_tokens += data["prompt_tokens"]
-                self._total_completion_tokens += data["completion_tokens"]
-                self._update_stats()
-            case "reasoning":
-                for line in data["content"].split("\n"):
-                    log.write(Text(line, style="dim"))
-            case "briefing":
-                # Briefing content stays bright.
-                log.write(Text("─" * 40, style=C_WHITE))
-                for line in data["content"].split("\n"):
-                    is_heading = any(
-                        kw in line.upper()
-                        for kw in ("ASSIGNMENT", "STARTING", "CONTEXT", "RULED", "WARN")
-                    )
-                    style = f"bold {C_WHITE}" if is_heading else C_WHITE
-                    log.write(Text(line, style=style))
-                log.write(Text(""))
-                log.write(Text("Watching for result...", style=C_WHITE))
 
     async def _ev_probe(self, event: str, data: dict) -> None:
         log_event("probe", event, data)
@@ -528,7 +455,7 @@ class HarnessApp(App):
         tlog.write(Text(bot, style=f"bold {c}"))
 
     def _write_receipt(self, probe_num: int, result: ProbeResult) -> None:
-        """Post-probe receipt — stays visible during overseer routing."""
+        """Post-probe receipt — stays visible between probes."""
         wlog = self.query_one("#worker-log", RichLog)
         et = result.terminal_event.event_type
         nid = result.probe_node_id or "unknown"

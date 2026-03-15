@@ -44,7 +44,7 @@ async def run_probe(
         llm: OpenAI-compatible async client.
         model: Model identifier.
         sifttext: Initialized SiftTextClient scoped to the bug tree.
-        context: Overseer briefing (fills {context} slot in work prompt).
+        context: Briefing (fills {context} slot in work prompt).
         parent_id: Bug root node ID — probes create children under this.
         probe_number: Probe sequence number for naming.
         kill_event: Set by operator/TUI to kill the probe mid-work.

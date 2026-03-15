@@ -94,51 +94,6 @@ DOCUMENTATION_TOOLS = [
     },
 ]
 
-OVERSEER_TOOLS = [
-    {
-        "type": "function",
-        "function": {
-            "name": "get_outline",
-            "description": "Get tree structure: node names, statuses, IDs, child counts.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "node_id": {"type": "string", "description": "Focus on subtree. Omit for full tree."},
-                },
-                "required": [],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "read_node",
-            "description": "Read full node: scope, crystallization, warnings, ruled_out, links.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "node_id": {"type": "string", "description": "UUID of the node"},
-                },
-                "required": ["node_id"],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "search_tree",
-            "description": "Search nodes by keyword or concept.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "query": {"type": "string", "description": "Search query"},
-                },
-                "required": ["query"],
-            },
-        },
-    },
-]
-
 CODEBASE_TOOLS = [
     {
         "type": "function",
